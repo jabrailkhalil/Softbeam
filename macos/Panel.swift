@@ -1,0 +1,270 @@
+import SwiftUI
+import AppKit
+
+private let amber = Color(red: 1, green: 0.765, blue: 0.455)
+private let ink = Color(red: 0.098, green: 0.098, blue: 0.118)
+private let tile = Color.white.opacity(0.06)
+private let muted = Color(white: 0.72)
+
+private struct Pill: ButtonStyle {
+    var primary = false
+    var selected = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.system(size: 13, weight: .semibold))
+            .foregroundColor(primary ? ink : selected ? amber : Color(white: 0.95))
+            .padding(.horizontal, 12).frame(height: 34)
+            .background(primary ? amber : selected ? amber.opacity(0.12) : tile)
+            .cornerRadius(10).opacity(configuration.isPressed ? 0.64 : 1)
+    }
+}
+
+private struct ScreenPreview: View {
+    var light: Light
+    var mode: Beam
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Color(red:0.35,green:0.26,blue:0.34),Color(red:0.95,green:0.57,blue:0.32)],
+                           startPoint: .top, endPoint: .bottom)
+            Canvas { ctx, size in
+                let w = size.width, h = size.height
+                ctx.fill(Path(ellipseIn: CGRect(x:w*0.52, y:h*0.31, width:31, height:31)), with:.color(amber))
+                for i in 0...2 {
+                    let y = h * [0.46,0.62,0.8][i]
+                    var ridge = Path()
+                    ridge.move(to: CGPoint(x:0,y:y))
+                    ridge.addCurve(to: CGPoint(x:w,y:y-12), control1: CGPoint(x:w*0.48,y:y+CGFloat(i == 1 ? -33 : 40)),
+                                   control2: CGPoint(x:w*0.63,y:y+CGFloat(i == 1 ? 41 : -25)))
+                    ridge.addLine(to: CGPoint(x:w,y:h))
+                    ridge.addLine(to: CGPoint(x:0,y:h))
+                    ridge.closeSubpath()
+                    ctx.fill(ridge, with:.color(ink.opacity([0.24,0.6,0.9][i])))
+                }
+                ctx.withCGContext { c in
+                    c.translateBy(x: 0, y: h)
+                    c.scaleBy(x: 1, y: -1)
+                    light.draw(c, in: size, mode: mode, hole: nil, radius: 0)
+                }
+            }
+        }
+        .frame(width: 149, height: 85).cornerRadius(6)
+        .padding(4).background(ink).cornerRadius(9)
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.white.opacity(0.32)))
+        .rotationEffect(.degrees(-5)).shadow(color:.black.opacity(0.5), radius:10, y:6)
+        .accessibilityHidden(true)
+    }
+}
+
+struct PanelView: View {
+    @ObservedObject var s: Studio
+    private func tr(_ ru: String, _ en: String) -> String { s.t(ru,en) }
+    var body: some View {
+        GeometryReader { geo in
+            VStack(spacing: 16) {
+                HStack(spacing: 9) {
+                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 34,height: 34)
+                    Text("Softbeam").font(.system(size: 21,weight:.semibold))
+                    Spacer()
+                    if s.update != nil && !(s.settings && s.tab == 1) {
+                        Button(tr("Обновление","Update")) { s.settings = true; s.tab = 1 }
+                            .buttonStyle(Pill(selected: true))
+                    }
+                    Button { s.tab = 0; s.settings.toggle() } label: {
+                        Image(systemName: s.settings ? "arrow.left" : "slider.horizontal.3")
+                            .font(.system(size: 17)).frame(width: 32,height: 32).contentShape(Rectangle())
+                    }.buttonStyle(.plain).help(s.settings ? tr("Назад","Back") : tr("Настройки","Settings"))
+                }.padding(.top, 16)
+                if s.settings { preferences } else { lighting }
+            }
+            .padding(.horizontal,24).padding(.bottom,18)
+            .frame(width:460,height:688,alignment:.top)
+            .foregroundColor(Color(white:0.96)).accentColor(amber)
+            .background(ink).environment(\.colorScheme,.dark)
+            .scaleEffect(min(geo.size.width/460,geo.size.height/688), anchor:.top)
+            .frame(width: geo.size.width,height:geo.size.height, alignment:.top)
+        }
+        .onExitCommand {
+            if s.settings { s.settings = false }
+            else if s.active { s.toggle() } else { NSApp.keyWindow?.miniaturize(nil) }
+        }
+    }
+
+    private var lighting: some View {
+        VStack(spacing: 16) {
+            HStack {
+                VStack(alignment:.leading,spacing:15) {
+                    HStack(spacing:8) {
+                        Circle().fill(s.active ? Color.mint : muted).frame(width:8,height:8)
+                        Text(s.active ? tr("Свет включён","Light on") : tr("Свет выключен","Light off")).font(.headline)
+                    }
+                    Button(action:s.toggle) {
+                        Label(s.active ? tr("Выключить","Turn off") : tr("Включить","Turn on"),systemImage:"power")
+                            .frame(width:117)
+                    }.buttonStyle(Pill(primary: !s.active))
+                }
+                Spacer()
+                ScreenPreview(light:s.prefs.light, mode:s.prefs.mode)
+            }
+            .padding(.horizontal,23).frame(height:127)
+            .background(LinearGradient(colors:[Color.white.opacity(0.07),Color(s.prefs.light.color).opacity(0.26)],
+                startPoint:.leading,endPoint:.trailing)).cornerRadius(17)
+            Picker(tr("Экран","Display"),selection:$s.prefs.display) {
+                ForEach(s.screens.indices,id:\.self) { i in
+                    Text(tr("Экран ","Screen ") + "\(i+1)").tag(s.screens[i].beamID)
+                        .help(s.screens[i].localizedName)
+                }
+                if s.screens.count > 1 { Text(tr("Все","All")).tag("*") }
+            }.pickerStyle(.segmented).labelsHidden().controlSize(.large)
+            HStack {
+                Text(tr("Форма света","Light shape")).font(.headline)
+                Spacer()
+                Button(action:s.boost) {
+                    Label(s.prefs.light == .maximum ? tr("Вернуть","Restore") : tr("Максимум","Max light"),
+                          systemImage:s.prefs.light == .maximum ? "arrow.uturn.backward" : "bolt")
+                }.buttonStyle(Pill(selected:true))
+            }
+            HStack(spacing:9) {
+                ForEach(Beam.allCases,id:\.rawValue) { mode in modeButton(mode) }
+            }
+            controls
+            Spacer(minLength:0)
+            Divider()
+            HStack {
+                Button { s.settings = true; s.tab = 0 } label: {
+                    Label(tr("Настройки","Settings"),systemImage:"slider.horizontal.3")
+                }
+                Spacer()
+                Button {
+                    s.prefs.light = Light()
+                    s.prefs.previous = nil
+                    s.setMode(.frame)
+                } label: { Label(tr("Сбросить","Reset"),systemImage:"arrow.counterclockwise") }
+            }.buttonStyle(.plain).foregroundColor(muted)
+        }
+    }
+    private func modeButton(_ mode: Beam) -> some View {
+        let studio = s.prefs.display == "*"
+        let titles = [tr("Рамка","Frame"),tr("Сверху","Top"),tr("По бокам","Sides"),
+                      studio ? tr("Студия","Studio") : tr("Софтбокс","Softbox")]
+        let selected = s.prefs.mode == mode
+        let disabled = mode == .softbox && s.screens.count < 2
+        return Button { s.setMode(mode) } label: {
+            VStack(spacing:6) {
+                Image(systemName:["rectangle.inset.filled","rectangle.topthird.inset.filled",
+                                  "rectangle.split.3x1","rectangle.fill"][mode.rawValue]).font(.system(size:18))
+                Text(titles[mode.rawValue]).font(.system(size:12.5,weight:.medium))
+            }.frame(maxWidth:.infinity).frame(height:60)
+                .foregroundColor(selected ? amber : Color(white:0.87))
+                .background(selected ? amber.opacity(0.12) : tile).cornerRadius(12)
+                .overlay(RoundedRectangle(cornerRadius:12).stroke(selected ? amber : Color.white.opacity(0.07)))
+        }.buttonStyle(.plain).disabled(disabled).opacity(disabled ? 0.4 : 1)
+         .help(disabled ? tr("Подключи второй экран для софтбокса.","Connect a second display for Softbox.") : titles[mode.rawValue])
+    }
+    private func slider(_ label: String, _ icon: String, _ value: Binding<Int>, _ range: ClosedRange<Double>,
+                        step: Double = 1, suffix: String = "%") -> some View {
+        VStack(spacing:4) {
+            HStack {
+                Image(systemName:icon).frame(width:19).foregroundColor(muted)
+                Text(label).font(.system(size:14,weight:.medium))
+                Spacer()
+                Text("\(value.wrappedValue)" + suffix).monospacedDigit().foregroundColor(amber)
+            }
+            Slider(value:Binding(get:{ Double(value.wrappedValue) },set:{ value.wrappedValue = Int($0.rounded()) }),
+                   in:range,step:step).accessibilityLabel(label)
+        }
+    }
+    private var controls: some View {
+        let box = s.prefs.mode == .softbox && s.prefs.display != "*"
+        return VStack(spacing:13) {
+            slider(tr("Яркость","Brightness"),"sun.max",$s.prefs.light.brightness,1...100)
+            slider(tr("Температура","Temperature"),"thermometer",$s.prefs.light.kelvin,2500...8500,step:100,suffix:" K")
+            Group {
+                slider(tr("Ширина","Width"),"arrow.left.and.right",$s.prefs.light.width,2...36)
+                slider(tr("Мягкость","Softness"),"drop",$s.prefs.light.softness,0...100)
+            }.disabled(box).opacity(box ? 0.45 : 1)
+        }
+    }
+    private func option(_ title: String, _ hint: String, _ flag: Binding<Bool>) -> some View {
+        HStack(alignment:.top,spacing: 20) {
+            VStack(alignment:.leading,spacing:4) {
+                Text(title).font(.headline)
+                Text(hint).foregroundColor(muted).fixedSize(horizontal:false, vertical:true)
+            }
+            Spacer(minLength:0)
+            Toggle(title,isOn:flag).labelsHidden().toggleStyle(.switch).help(hint)
+        }
+    }
+    private var preferences: some View {
+        VStack(alignment:.leading,spacing: 20) {
+            Text(tr("Настройки","Settings")).font(.system(size:23,weight:.semibold))
+            Picker("",selection:$s.tab) {
+                Text(tr("Общие","General")).tag(0)
+                Text(tr("Обновления","Updates")).tag(1)
+            }.labelsHidden().pickerStyle(.segmented).controlSize(.large)
+            if s.tab == 0 {
+                HStack {
+                    Text(tr("Язык","Language")).font(.headline)
+                    Spacer()
+                    Picker("",selection:$s.prefs.russian) {
+                        Text("Русский").tag(true)
+                        Text("English").tag(false)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width:220)
+                }
+                option(tr("Оставлять Dock открытым","Keep the Dock clear"),
+                    tr("Свет доходит только до Dock и строки меню. Отключи, чтобы продлить свет до края.",
+                       "Leave the Dock and menu bar outside the light. Turn off to extend to the screen edges."), $s.prefs.clearDock)
+                option(tr("Просвет вокруг курсора","Clear area around pointer"),
+                    tr("Свет отступает от указателя, чтобы было видно, куда нажать.",
+                       "The light fades around the pointer so you can see what you’re clicking."),$s.prefs.follow)
+                slider(tr("Радиус","Radius"),"cursorarrow",$s.prefs.radius,50...200,step:5,suffix:" pt")
+                    .disabled(!s.prefs.follow).opacity(s.prefs.follow ? 1 : 0.45)
+                option(tr("Горячие клавиши","Global shortcuts"),
+                    tr("Работают и со свёрнутой панелью.","Work even when Softbeam is minimized."),$s.prefs.shortcuts)
+                VStack(spacing:7) {
+                    ForEach(0..<4,id:\.self) { i in
+                        HStack {
+                            Text([tr("Вкл. или выкл.","Toggle light"),tr("Показать панель","Show panel"),"+5%","−5%"][i])
+                            Spacer()
+                            if s.prefs.shortcuts && !s.keyOK[i] { Text(tr("Занято","Busy")).foregroundColor(.orange) }
+                            Text("⌃ ⌥ " + ["L","K","↑","↓"][i]).foregroundColor(amber)
+                        }
+                    }
+                }.padding(14).background(tile).cornerRadius(12).opacity(s.prefs.shortcuts ? 1 : 0.5)
+            } else { updates }
+            Spacer(minLength:0)
+            HStack {
+                Text("Softbeam   /   " + Release.current).foregroundColor(muted)
+                Spacer()
+                Button(tr("Готово","Done")) { s.settings = false }.buttonStyle(Pill(primary:true))
+            }
+        }
+    }
+    private var updates: some View {
+        Group {
+            option(tr("Напоминать о новых версиях","Remind me about updates"),
+                   tr("Раз в сутки Softbeam проверяет релизы на GitHub. Загрузка и установка остаются за тобой.",
+                      "Check GitHub once a day. You choose when to download and install."), $s.prefs.reminders)
+            Divider()
+            if let release = s.update {
+                VStack(alignment:.leading,spacing:16) {
+                    Text(tr("Доступна версия ","Available now ") + release.tag_name).font(.title2.bold())
+                    Button(tr("Скачать с GitHub","Download from GitHub"),action:s.download).buttonStyle(Pill(primary:true))
+                    HStack {
+                        Button(tr("Напомнить завтра","Remind me tomorrow")) { s.later(skip:false) }
+                        Button(tr("Пропустить версию","Skip this version")) { s.later(skip:true) }
+                    }.buttonStyle(Pill())
+                }.padding(16).frame(maxWidth:.infinity,alignment:.leading).background(tile).cornerRadius(14)
+            } else {
+                Text(updateText).foregroundColor(muted)
+                Button(s.checking ? tr("Проверяю…","Checking…") : tr("Проверить сейчас","Check now")) {
+                    s.check(manual:true)
+                }.buttonStyle(Pill(selected:true)).disabled(s.checking)
+            }
+        }
+    }
+    private var updateText: String {
+        if s.problem { return tr("GitHub недоступен. Попробуй позже.","GitHub is unavailable. Try again later.") }
+        if s.checked { return tr("Новых версий нет.","You’re up to date.") }
+        if !s.prefs.skipped.isEmpty { return tr("Пропущена версия ","Skipped ") + s.prefs.skipped }
+        return tr("Можно проверить вручную в любое время.","Check manually at any time.")
+    }
+}
