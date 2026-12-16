@@ -124,7 +124,7 @@ func checkMac(_ s: Studio) {
         let actual = s.outputs
         for scene in 0...8 {
             if scene == 3 {
-                s.outputs = [(id:"1",name:"Primary"),(id:"2",name:"Secondary")]
+                s.outputs = [(id:"1",name:"Built-in Retina Display"),(id:"2",name:"LG ULTRAGEAR")]
                 s.prefs = restored
                 s.prefs.russian = ru
             }

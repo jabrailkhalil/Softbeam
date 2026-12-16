@@ -320,12 +320,19 @@ struct PanelView: View {
         let binding=s.monitorBinding(field)
         return VStack(spacing:4) {
             HStack {
-                Label(name,systemImage:"sun.max")
+                Image(systemName:"sun.max").frame(width:19).foregroundColor(muted)
+                Text(name).font(.system(size:14,weight:.medium))
                 Spacer()
-                Text("\(binding.wrappedValue)%").monospacedDigit()
+                Text("\(binding.wrappedValue)%").monospacedDigit().foregroundColor(amber)
             }
-            Slider(value:Binding(get:{ Double(binding.wrappedValue) },set:{ binding.wrappedValue=Int($0.rounded()) }),
-                   in:low...high,step:1).accessibilityLabel(name).help(name)
+            Slider(value:Binding(get:{ Double(binding.wrappedValue) },set:{ level in
+                let rounded=Int(level.rounded())
+                if rounded != binding.wrappedValue { binding.wrappedValue=rounded }
+            }),in:low...high).accessibilityLabel(name).accessibilityValue("\(binding.wrappedValue)%")
+                .accessibilityAdjustableAction { direction in
+                    let delta = direction == .increment ? 1 : -1
+                    binding.wrappedValue=min(Int(high),max(Int(low),binding.wrappedValue+delta))
+                }.help(name)
         }
     }
     private var monitorSettings: some View {
@@ -335,11 +342,17 @@ struct PanelView: View {
         let title=s.outputs.first(where: {$0.id == id})?.name ?? ""
         let canEdit=value.enabled && state.editable
         return VStack(alignment:.leading,spacing:18) {
-            Picker("",selection:Binding(get:{ s.monitorID },set:{ s.inspected=$0 })) {
-                ForEach(s.ids.indices,id:\.self) { i in
-                    Text(tr("Экран ","Display ")+String(i+1)).tag(s.ids[i])
-                }
-            }.pickerStyle(.segmented).labelsHidden().controlSize(.large).help(tr("Выбрать монитор","Select a display"))
+            if s.ids.count > 3 {
+                Button(tr("Следующий экран","Next display") + "   ›") {
+                    s.inspected=s.ids[((s.ids.firstIndex(of:id) ?? 0)+1)%s.ids.count]
+                }.buttonStyle(Pill()).help(tr("Перейти к настройкам следующего экрана","Show settings for the next display"))
+            } else {
+                Picker("",selection:Binding(get:{ s.monitorID },set:{ s.inspected=$0 })) {
+                    ForEach(s.ids.indices,id:\.self) { i in
+                        Text(tr("Экран ","Display ")+String(i+1)).tag(s.ids[i])
+                    }
+                }.pickerStyle(.segmented).labelsHidden().controlSize(.large).help(tr("Выбрать монитор","Select a display"))
+            }
             VStack(alignment:.leading,spacing:5) {
                 Text(title).lineLimit(1).font(.headline).help(title.isEmpty ? tr("Монитор","Display"):title)
                 Text(levelText(state)).foregroundColor(state.editable ? muted : amber).fixedSize(horizontal:false, vertical:true)
