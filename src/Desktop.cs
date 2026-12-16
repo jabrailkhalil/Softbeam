@@ -46,6 +46,7 @@ namespace Softbeam
                 };
                 UpdateTray();
                 Paint();
+                RefreshHardware(true);
             };
             // Handle Alt+F4 and the taskbar's Close command like the caption button.
             // WPF must finish the native close event before we can hide a window.
@@ -56,9 +57,12 @@ namespace Softbeam
             };
             Closed += delegate {
                 closing=true;
+                if (transfer!=null) transfer.Cancel();
+                ready=null;
                 updateTimer.Stop();
                 refreshTimer.Stop();
                 StopAll();
+                FinishHardware();
                 Save();
                 ReleaseKeys();
                 if (tray!=null) { tray.Visible=false; tray.Dispose(); }
@@ -136,6 +140,11 @@ namespace Softbeam
             if (message==0x2E0) // WM_DPICHANGED
                 Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(KeepVisible));
             if (message==0x218 && (int)w==4 && active) SetActive(false); // suspend
+            if (message==0x218 && (int)w==18) // resume after a monitor may have gone to sleep before restoration
+            {
+                refreshTimer.Stop();
+                refreshTimer.Start();
+            }
             return IntPtr.Zero;
         }
 
@@ -145,6 +154,7 @@ namespace Softbeam
             if (closing) return;
             screens=Settings.Monitors();
             s.Validate(screens);
+            RefreshHardware(true);
             KeepVisible();
             Build();
             Changed();
@@ -212,6 +222,7 @@ namespace Softbeam
         void StopAll()
         {
             pointerTimer.Stop();
+            StopHardware();
             foreach (Overlay layer in layers.Values) layer.Close();
             layers.Clear();
             captureFailed=false;
@@ -257,6 +268,7 @@ namespace Softbeam
                 Warn(T("Приложение записи может видеть свет. Проверь предпросмотр.",
                        "The light may be visible in recordings. Check the capture preview."));
             captureFailed=failed;
+            SyncHardware(false);
             FollowCursor();
             pointerTimer.IsEnabled=follow;
             if (raised || box)
@@ -273,6 +285,7 @@ namespace Softbeam
             {
                 screens=Settings.Monitors();
                 s.Validate(screens);
+                RefreshHardware(false);
             }
             active=enabled;
             if (enabled) Illuminate();

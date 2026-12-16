@@ -66,6 +66,13 @@ namespace Softbeam
     internal sealed class Settings : Profile
     {
         readonly Dictionary<string,Profile> profiles=new Dictionary<string,Profile>();
+        readonly Dictionary<string,BacklightPreference> backlights=new Dictionary<string,BacklightPreference>();
+        public BacklightPreference Hardware(string key)
+        {
+            BacklightPreference pref;
+            if (!backlights.TryGetValue(key,out pref)) backlights[key]=pref=new BacklightPreference();
+            return pref;
+        }
         public string Display = "";
         public string Edit = All;
         public string Target { get { return Display==All ? Edit:Display; } }
@@ -144,6 +151,12 @@ namespace Softbeam
                     if (key.Length>0 && key!=All && p!=null) s.profiles[key]=p;
                 }
                 if (map.ContainsKey("language")) s.English = map["language"] == "en";
+                foreach (var entry in map.Where(m=>m.Key.StartsWith("backlight.",StringComparison.Ordinal)))
+                {
+                    string key=entry.Key.Substring(10);
+                    var option=BacklightPreference.Parse(entry.Value);
+                    if (key.Length==64 && key.All(Uri.IsHexDigit) && option!=null) s.backlights[key]=option;
+                }
                 s.Keys = get("keys",1) != 0;
                 s.Exclude = get("exclude",1) != 0;
                 s.ClearTaskbar = get("clearTaskbar",1) != 0;
@@ -185,6 +198,9 @@ namespace Softbeam
                 lines.Add("edit="+Edit);
                 foreach (var entry in profiles.OrderBy(x=>x.Key))
                     lines.Add("profile."+entry.Key+"="+entry.Value.Encode());
+                foreach (var entry in backlights.OrderBy(x=>x.Key))
+                    if (entry.Value.Enabled || entry.Value.Target!=45 || entry.Value.Shade!=0)
+                        lines.Add("backlight."+entry.Key+"="+entry.Value);
                 if (IsMax && PreviousLight!=null)
                 {
                     lines.Add("previousLevel="+PreviousLight.Level);

@@ -11,9 +11,9 @@ namespace Softbeam
         {
             UI.At(root,UI.Label(T("Настройки","Settings"),23,UI.Text,true),24,75,405,39);
             UI.At(root,UI.Box("#101014",13),23,120,414,43);
-            string[] labels={ T("Общие","General"),T("Клавиши","Shortcuts"),T("Обновления","Updates"),T("Запуск","Startup") };
-            int[] order={0,3,1,2};
-            int[] sizes={94,96,103,115};
+            string[] labels={ T("Общие","General"),T("Клавиши","Shortcuts"),T("Обновления","Updates"),T("Запуск","Startup"),T("Экран","Display") };
+            int[] order={0,4,3,1,2};
+            int[] sizes={73,70,72,87,106};
             int x=26;
             for (int i=0;i<order.Length;i++)
             {
@@ -26,6 +26,7 @@ namespace Softbeam
             if (section==0) BuildGeneral();
             else if (section==1) BuildShortcuts();
             else if (section==3) BuildStartup();
+            else if (section==4) BuildBacklight();
             else BuildUpdates();
             UI.At(root,UI.Box("#303037",0),24,621,412,1);
             UI.At(root,UI.Label("Softbeam   /   "+Releases.Current,13,UI.Sub,true),25,648,238,26);
@@ -114,7 +115,7 @@ namespace Softbeam
             help.TextWrapping=TextWrapping.Wrap;
         }
 
-        void Option(double y,string name,string hint,bool enabled,Action action,bool mixed=false)
+        Button Option(double y,string name,string hint,bool enabled,Action action,bool mixed=false)
         {
             UI.At(root,UI.Label(name,15,UI.Text,true),24,y,340,26);
             var copy=UI.At(root,UI.Label(hint,13,UI.Sub,false),24,y+28,351,section==0 ? 48:55);
@@ -131,6 +132,7 @@ namespace Softbeam
             thumb.Margin=new Thickness(3);
             track.Child=thumb;
             button.Content=track;
+            return button;
         }
     }
 }

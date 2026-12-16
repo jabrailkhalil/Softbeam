@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.Versioning;
 using System.Threading;
@@ -7,11 +8,13 @@ using System.Windows;
 using System.Windows.Markup;
 
 [assembly: AssemblyTitle("Softbeam")]
+[assembly: AssemblyCompany("Jabrail Khalilov")]
+[assembly: AssemblyCopyright("© Jabrail Khalilov")]
 [assembly: AssemblyDescription("Monitor lighting for video calls")]
 [assembly: AssemblyProduct("Softbeam")]
-[assembly: AssemblyVersion("1.1.1.0")]
-[assembly: AssemblyFileVersion("1.1.1.0")]
-[assembly: AssemblyInformationalVersion("1.1.1")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyInformationalVersion("1.2.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace Softbeam
@@ -26,6 +29,8 @@ namespace Softbeam
             return verb=="login-tray" || verb=="tray" || (verb=="" && manualTray);
         }
 
+        internal static bool RestartAfterUpdate;
+
         internal static Application Init()
         {
             AppContext.SetSwitch("Switch.System.Windows.DoNotScaleForDpiChanges",false);
@@ -37,6 +42,22 @@ namespace Softbeam
 
         [STAThread]
         public static int Main(string[] args)
+        {
+            var file=Assembly.GetExecutingAssembly().Location;
+            int result=Run(args);
+            // Only restart on explicit confirmation, after the old instance and its mutex are gone.
+            if (result==0 && RestartAfterUpdate)
+            {
+                try { Process.Start(new ProcessStartInfo(file,"--show") { UseShellExecute=true }); }
+                catch (Exception ex) {
+                    MessageBox.Show(ex.GetBaseException().Message,"Softbeam",MessageBoxButton.OK,MessageBoxImage.Warning);
+                    return 1;
+                }
+            }
+            return result;
+        }
+
+        static int Run(string[] args)
         {
             string verb="";
             if (args.Length>0)

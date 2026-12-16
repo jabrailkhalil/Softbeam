@@ -39,6 +39,7 @@ namespace Softbeam
             startup=login ?? LoginShortcut.CurrentUser();
             settingsPath=path ?? Settings.FileName;
             screens=Settings.Monitors();
+            InitBacklight();
             s.Validate(screens);
             Title="Softbeam";
             AllowsTransparency=true;
@@ -192,6 +193,9 @@ namespace Softbeam
             UI.At(root,UI.Box("#303037",0),24,638,412,1);
             hotkey=UI.At(root,UI.Action(T("Горячие клавиши","Shortcuts"),T("Открыть настройки горячих клавиш",
                 "Open keyboard shortcut settings"),delegate { options=true; section=1; Build(); }),14,649,189,37);
+            var monitor=UI.At(root,UI.Action(T("Монитор","Monitor"),T("Временная яркость монитора и затемнение рабочего стола.",
+                "Adjust temporary monitor brightness and desktop dimming."),OpenBacklight),204,649,120,37);
+            monitor.Content=UI.Pair(UI.Monitor,T("Монитор","Monitor"),17,13,UI.Sub,false);
             var reset=UI.At(root,UI.Action(T("Сбросить","Reset"),T("Вернуть начальную форму, яркость, оттенок и ширину.",
                 "Restore the original light shape and values."),delegate {
                     var defaults=new Profile();

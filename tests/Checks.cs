@@ -1,6 +1,9 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Threading;
 using System.Runtime.InteropServices;
 using System.Collections.Generic;
 using System.Windows;
@@ -126,10 +129,143 @@ namespace Softbeam
             }
         }
 
+        internal static readonly byte[] SamplePayload=new byte[] {1,2,3,4,5};
+        internal static readonly ECDsaCng Signer=new ECDsaCng(256);
+        internal static Releases.FileInfo AssetInfo(string name,byte[] bytes)
+        {
+            using (var sha=SHA256.Create())
+                return new Releases.FileInfo { name=name, state="uploaded", size=bytes.Length,
+                    digest="sha256:"+BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","").ToLowerInvariant() };
+        }
+        internal static Releases.Offer SampleOffer()
+        {
+            return SignedOffer(new Version("1.10.0"),SamplePayload,null);
+        }
+        static Releases.Offer SignedOffer(Version version,byte[] content,Releases.FileInfo zip)
+        {
+            byte[] signature;
+            using (var sha=SHA256.Create()) signature=Signer.SignHash(sha.ComputeHash(content));
+            var offer=new Releases.Offer(version,AssetInfo(Releases.Asset,content),zip,AssetInfo(Releases.Signature,signature));
+            offer.CheckProof(signature);
+            return offer;
+        }
+        static void Reject(Action action,string name)
+        {
+            try { action(); }
+            catch (InvalidDataException) { Check(true,name); return; }
+            throw new Exception("Accepted invalid update: "+name);
+        }
+        static byte[] Zip(byte[] exe,params string[] names)
+        {
+            using (var data=new MemoryStream())
+            {
+                using (var zip=new ZipArchive(data,ZipArchiveMode.Create,true))
+                    foreach (var name in names)
+                        using (var entry=zip.CreateEntry(name).Open()) entry.Write(exe,0,exe.Length);
+                return data.ToArray();
+            }
+        }
+        static void TestPackages(string build)
+        {
+            var none=CancellationToken.None;
+            var blob=File.ReadAllBytes(build);
+            var zipped=Zip(blob,Releases.Asset);
+            var offer=SignedOffer(Releases.Current,blob,AssetInfo(Releases.Archive,zipped));
+            Func<Releases.Offer,byte[],bool,UpdatePackage> read=(o,b,z)=>
+                UpdatePackage.Read(o,new MemoryStream(b),z,null,none).GetAwaiter().GetResult();
+            Check(read(offer,blob,false).Release==offer,"exact exe digest");
+            Check(read(offer,zipped,true).Release==offer,"verified ZIP and inner EXE");
+            Check(UpdatePackage.DownloadHost(new Uri("https://release-assets.githubusercontent.com/download")),"release host");
+            foreach (var address in new[]{"http://github.com/x","https://github.com.invalid/x","https://github.com:123/x","https://fake@github.com/x"})
+                Check(!UpdatePackage.DownloadHost(new Uri(address)),"untrusted redirect "+address);
+            var bad=(byte[])blob.Clone();
+            bad[bad.Length/2]^=1;
+            var missing=new Releases.Offer(offer.Version,offer.Exe,offer.Zip);
+            Reject(()=>read(missing,blob,false),"unsigned installation");
+            using (var wrongKey=new ECDsaCng(256))
+            using (var sha=SHA256.Create())
+            {
+                var sig=Signer.SignHash(sha.ComputeHash(blob));
+                Check(!UpdateKey.Verify(sha.ComputeHash(blob),sig.Take(63).ToArray()),"truncated proof");
+                var swapped=new Releases.Offer(offer.Version,AssetInfo(Releases.Asset,bad),null,AssetInfo(Releases.Signature,sig));
+                swapped.CheckProof(sig);
+                Reject(()=>read(swapped,bad,false),"changed EXE even with a matching replacement digest");
+                var impostor=wrongKey.SignHash(sha.ComputeHash(blob));
+                var unsigned=new Releases.Offer(offer.Version,offer.Exe,offer.Zip,AssetInfo(Releases.Signature,impostor));
+                unsigned.CheckProof(impostor);
+                Reject(()=>read(unsigned,blob,false),"untrusted signing key");
+                Reject(()=>read(unsigned,zipped,true),"archive cannot bypass signature");
+                Reject(()=>unsigned.CheckProof(sig),"signature digest mismatch");
+            }
+            Reject(()=>read(offer,bad,false),"changed exe");
+            Reject(()=>read(offer,SamplePayload,false),"partial payload");
+            Reject(()=>read(offer,zipped,false),"oversized payload");
+            Reject(()=>read(offer,Zip(bad,Releases.Asset),true),"changed ZIP");
+            foreach (var wrong in new[]{Zip(bad,Releases.Asset),Zip(blob,"../Softbeam.exe"),
+                Zip(blob,Releases.Asset,Releases.Asset),Zip(blob,"Other.exe")})
+            {
+                var item=SignedOffer(offer.Version,blob,AssetInfo(Releases.Archive,wrong));
+                Reject(()=>read(item,wrong,true),"wrong ZIP contents");
+            }
+            var invalid=SampleOffer();
+            invalid.Exe.digest=null;
+            Reject(()=>read(invalid,SamplePayload,false),"no digest");
+            invalid.Exe.size=UpdatePackage.Limit+1;
+            Check(!invalid.CanInstall,"size cap");
+            using (var token=new CancellationTokenSource())
+            {
+                token.Cancel();
+                try {
+                    UpdatePackage.Read(offer,new MemoryStream(blob),false,null,token.Token).GetAwaiter().GetResult();
+                    throw new Exception("Cancellation failed");
+                } catch (OperationCanceledException) { Check(true,"cancel download"); }
+            }
+
+            string folder=Path.GetFullPath("obj/Проверка обновления "+Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            string program=Path.Combine(folder,"Softbeam.exe"), file=Path.Combine(folder,"Softbeam (1).zip");
+            var old=new Version(0,0,1);
+            File.Copy("obj/update-fixture/Softbeam.exe",program);
+            byte[] original=File.ReadAllBytes(program);
+            File.WriteAllBytes(file,zipped);
+            var package=UpdatePackage.FromFile(offer,file,null,none).GetAwaiter().GetResult();
+            Reject(()=>package.InstallAsync(program,Releases.Current,none).GetAwaiter().GetResult(),"no reinstallation");
+            Reject(()=>package.InstallAsync(program,new Version("99.0.0"),none).GetAwaiter().GetResult(),"no downgrade");
+            var other=SignedOffer(new Version("9.8.7"),blob,null);
+            Reject(()=>read(other,blob,false).InstallAsync(program,old,none).GetAwaiter().GetResult(),"version mismatch");
+            var foreign=File.ReadAllBytes("obj/Icon.exe");
+            var wrongProduct=SignedOffer(offer.Version,foreign,null);
+            Reject(()=>read(wrongProduct,foreign,false).InstallAsync(program,old,none).GetAwaiter().GetResult(),"wrong product");
+            Check(File.ReadAllBytes(program).SequenceEqual(original) && Directory.GetFiles(folder).Length==2,"failed update leaves app intact");
+            var start=new System.Diagnostics.ProcessStartInfo(program) {
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true
+            };
+            string backup;
+            using (var stub=System.Diagnostics.Process.Start(start))
+            {
+                try
+                {
+                    Check(stub.StandardOutput.ReadLine()=="ready","running fixture");
+                    backup=package.InstallAsync(program,old,none).GetAwaiter().GetResult();
+                    Check(!stub.HasExited && File.ReadAllBytes(program).SequenceEqual(blob),"replace running portable file");
+                    Check(File.ReadAllBytes(backup).SequenceEqual(original),"backup previous version");
+                }
+                finally { stub.StandardInput.Close(); stub.WaitForExit(3000); }
+            }
+            Console.WriteLine("Running update fixture, ZIP verification and backup OK");
+            File.Delete(program);
+            File.Delete(backup);
+            File.Delete(file);
+            Directory.Delete(folder);
+        }
+
         static void Updates()
         {
             const string sample="{\"tag_name\":\"v1.10.0\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"Softbeam.exe\",\"state\":\"uploaded\"}]}";
-            var next=Releases.Decode(sample);
+            var next=Releases.Decode(sample).Version;
+            Check(!Releases.Decode(sample).CanInstall,"no in-app installation without a signature");
+            string signature=",{\"name\":\"Softbeam.exe.sig\",\"state\":\"uploaded\"}";
+            Check(Releases.Decode(sample.Replace("]}",signature+signature+"]}"))==null,"reject duplicate signatures");
             var prefs=new Settings();
             Check(next==new Version("1.10.0") && Releases.Show(next,prefs,false),"compare numeric versions");
             Check(!Releases.Show(Releases.Current,prefs,true),"no repeat");
@@ -148,7 +284,7 @@ namespace Softbeam
             Check(!Releases.Show(new Version("2.0.0"),prefs,false) && Releases.Show(next,prefs,true),"manual only");
             if (Environment.GetEnvironmentVariable("SOFTBEAM_CHECK_LIVE")=="1") {
                 var latest=Releases.Latest().GetAwaiter().GetResult();
-                Check(latest!=null,"real GitHub response");
+                Check(latest!=null && latest.Exe.Usable && latest.Zip!=null && latest.Zip.Usable,"real GitHub response");
                 Console.WriteLine("GitHub latest: "+latest);
             }
         }
@@ -230,7 +366,7 @@ namespace Softbeam
         }
 
         [STAThread]
-        public static int Main()
+        public static int Main(string[] args)
         {
             try
             {
@@ -238,9 +374,11 @@ namespace Softbeam
                 app.ShutdownMode=ShutdownMode.OnExplicitShutdown;
                 Profile();
                 Updates();
+                if (args.Length==1) TestPackages(Path.GetFullPath(args[0]));
                 Pointer();
                 Pixels();
                 NativeLayers();
+                Desk.TestBacklight();
                 var desk=new Desk(new Settings { English=false },Path.GetFullPath("obj/desk-test.ini")) { ShowActivated=false };
                 try { desk.TestControls(); }
                 finally { desk.Quit(); }
@@ -291,6 +429,31 @@ namespace Softbeam
         Grid PromptContent()
         {
             return (Grid)((Border)closePrompt.Children[1]).Child;
+        }
+
+        void TestUpdateViews(string lang)
+        {
+            var signed=available;
+            available=new Releases.Offer(signed.Version,signed.Exe,signed.Zip);
+            Build(); Snapshot("no-signature-"+lang,1.25);
+            available=signed;
+            transfer=new CancellationTokenSource();
+            progressValue=90112;
+            progressSize=208384;
+            Build(); Snapshot("download-"+lang,1.25);
+            CancelDownload();
+            Checks.Check(transfer.IsCancellationRequested,"cancel transfer");
+            transfer.Dispose();
+            transfer=null;
+            ready=UpdatePackage.Read(available,new MemoryStream(Checks.SamplePayload),false,null,CancellationToken.None)
+                .GetAwaiter().GetResult();
+            Build(); Snapshot("ready-"+lang,1.5);
+            CancelDownload();
+            Checks.Check(ready==null && available!=null && !Program.RestartAfterUpdate,"cancel before installation");
+            updateMessage=T("Файл не совпадает с релизом. Выбери EXE или ZIP для Windows именно этой версии.",
+                "This file doesn’t match the release. Choose the Windows EXE or ZIP for this version.");
+            Build(); Snapshot("invalid-"+lang,1);
+            updateMessage=null;
         }
 
         internal static void TestStartup()
@@ -608,11 +771,14 @@ namespace Softbeam
                 s.Display=originalDisplay;
                 section=1; Build(); Snapshot("keys-ru",1.25);
                 section=2; Build(); Snapshot("update-idle",1);
-                available=new Version("1.10.0"); Build(); Snapshot("updates-ru",1.5);
+                s.Reminders=true;
+                available=Checks.SampleOffer(); Build(); Snapshot("updates-ru",1.5);
+                TestUpdateViews("ru");
                 Later(true);
                 Checks.Check(s.Skipped=="v1.10.0" && available==null && s.NextCheck>DateTime.UtcNow.AddHours(23),"skip action");
                 s.English=true;
-                available=new Version("1.10.0"); Build(); Snapshot("updates-en",1.25);
+                available=Checks.SampleOffer(); Build(); Snapshot("updates-en",1.25);
+                TestUpdateViews("en");
                 options=false; Build(); Snapshot("badge",1.0);
                 options=true; Later(false);
                 Checks.Check(s.Skipped=="" && s.NextCheck>DateTime.UtcNow.AddHours(23),"later action");

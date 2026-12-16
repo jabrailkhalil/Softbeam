@@ -93,6 +93,15 @@ namespace Softbeam
     {
         readonly LightSurface surface = new LightSurface();
         internal readonly IntPtr Handle;
+        internal int Shade { get; private set; }
+        internal void DimDesktop(int percent)
+        {
+            if (percent==Shade) return;
+            Shade=percent;
+            // The pointer mask only cuts through the light, not the dim desktop beneath it.
+            Background=percent==0 ? Brushes.Transparent:
+                new SolidColorBrush(Color.FromArgb((byte)Math.Round(255.0*percent/100),0,0,0));
+        }
         internal System.Drawing.Rectangle Area { get; private set; }
         bool? excluded;
         public bool ExclusionActive { get; private set; }
