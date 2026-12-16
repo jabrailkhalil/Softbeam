@@ -25,26 +25,31 @@ private struct ScreenPreview: View {
         ZStack {
             LinearGradient(colors: [Color(red:0.35,green:0.26,blue:0.34),Color(red:0.95,green:0.57,blue:0.32)],
                            startPoint: .top, endPoint: .bottom)
-            Canvas { ctx, size in
-                let w = size.width, h = size.height
-                ctx.fill(Path(ellipseIn: CGRect(x:w*0.52, y:h*0.31, width:31, height:31)), with:.color(amber))
+            // Render the small scene with Core Graphics even on displays without Metal.
+            Image(nsImage: NSImage(size:CGSize(width:149,height:85),flipped:false) { rect in
+                guard let c = NSGraphicsContext.current?.cgContext else { return false }
+                let w = rect.width, h = rect.height
+                c.saveGState()
+                c.translateBy(x:0,y:h)
+                c.scaleBy(x:1,y:-1)
+                c.setFillColor(NSColor(srgbRed:1,green:0.765,blue:0.455,alpha:1).cgColor)
+                c.fillEllipse(in: CGRect(x:w*0.52, y:h*0.31, width:31, height:31))
                 for i in 0...2 {
                     let y = h * [0.46,0.62,0.8][i]
-                    var ridge = Path()
-                    ridge.move(to: CGPoint(x:0,y:y))
-                    ridge.addCurve(to: CGPoint(x:w,y:y-12), control1: CGPoint(x:w*0.48,y:y+CGFloat(i == 1 ? -33 : 40)),
-                                   control2: CGPoint(x:w*0.63,y:y+CGFloat(i == 1 ? 41 : -25)))
-                    ridge.addLine(to: CGPoint(x:w,y:h))
-                    ridge.addLine(to: CGPoint(x:0,y:h))
-                    ridge.closeSubpath()
-                    ctx.fill(ridge, with:.color(ink.opacity([0.24,0.6,0.9][i])))
+                    c.beginPath()
+                    c.move(to: CGPoint(x:0,y:y))
+                    c.addCurve(to: CGPoint(x:w,y:y-12), control1: CGPoint(x:w*0.48,y:y+CGFloat(i == 1 ? -33 : 40)),
+                               control2: CGPoint(x:w*0.63,y:y+CGFloat(i == 1 ? 41 : -25)))
+                    c.addLine(to: CGPoint(x:w,y:h))
+                    c.addLine(to: CGPoint(x:0,y:h))
+                    c.closePath()
+                    c.setFillColor(NSColor(srgbRed:0.10,green:0.10,blue:0.14,alpha:[0.24,0.60,0.90][i]).cgColor)
+                    c.fillPath()
                 }
-                ctx.withCGContext { c in
-                    c.translateBy(x: 0, y: h)
-                    c.scaleBy(x: 1, y: -1)
-                    light.draw(c, in: size, mode: mode, hole: nil, radius: 0)
-                }
-            }
+                c.restoreGState()
+                light.draw(c, in: rect.size, mode: mode, hole: nil, radius: 0)
+                return true
+            })
         }
         .frame(width: 149, height: 85).cornerRadius(6)
         .padding(4).background(ink).cornerRadius(9)
