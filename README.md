@@ -20,7 +20,19 @@
 
 # Softbeam
 
-You open a dark editor to teach a class and your face disappears into shadow. **Softbeam keeps a steady patch of light facing you**, even when the windows underneath change. Use a strip around your work or turn a spare display into a full-size light.
+**Softbeam turns your monitor into a free virtual ring light for Windows and macOS.** A bright frame around your desktop lights your face during video calls, online lessons and streams. Keep working in the middle of the screen, or turn a spare monitor into a full-size softbox.
+
+## What screen lighting looks like on a webcam
+
+Switch from a white slide to a dark code editor and the light on your face changes. Softbeam keeps the edges of the screen lit as you switch windows. You can keep your usual webcam selected in Zoom, Google Meet, Microsoft Teams or OBS.
+
+<p align="center">
+  <a href="docs/webcam-light.png"><img src="docs/webcam-light.png" width="100%" alt="The same portrait in dim light on the left and with soft front lighting from a screen on the right"></a>
+</p>
+
+*Simulated webcam lighting with Softbeam off (left) and on (right).* The amount of light depends on your display, the room and how close you sit.
+
+**Try it in your camera preview.** Open a dark window, choose **Frame** and press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>L</kbd> on Windows or <kbd>⌃</kbd> + <kbd>⌥</kbd> + <kbd>L</kbd> on Mac to compare. Give the camera a moment to adjust each time. If your eyes are still in shadow, widen the frame. If you see reflections in your glasses, try **Sides** or move the light to a second monitor at an angle.
 
 Move your pointer to an edge and the light fades around it. Click through to the window underneath. The taskbar, Dock and Mac menu bar stay clear by default. Change the radius or extend the light to the edges in **Settings → General**.
 
