@@ -71,6 +71,7 @@ struct Light: Codable, Equatable {
 }
 
 final class BeamView: NSView {
+    var shade = 0 { didSet { if oldValue != shade { needsDisplay = true } } }
     var light = Light()
     var mode: Beam = .frame
     var radius: CGFloat = 110
@@ -80,6 +81,13 @@ final class BeamView: NSView {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         context.clear(dirtyRect)
         light.draw(context, in: bounds.size, mode: mode, hole: pointer, radius: radius)
+        if shade > 0 && mode != .softbox {
+            context.saveGState()
+            context.setBlendMode(.destinationOver)
+            context.setFillColor(gray:0,alpha:CGFloat(min(70,shade))/100)
+            context.fill(dirtyRect)
+            context.restoreGState()
+        }
     }
     func follow(_ point: CGPoint?) {
         guard point != pointer else { return }

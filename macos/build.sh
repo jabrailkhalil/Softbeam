@@ -8,7 +8,9 @@ plutil -lint "$app/Contents/Info.plist"
 xcrun swift tools/MacIcon.swift
 iconutil -c icns obj/Softbeam.iconset -o "$app/Contents/Resources/Softbeam.icns"
 for arch in arm64 x86_64; do
-    xcrun swiftc -swift-version 5 -O -target "$arch-apple-macos12.0" macos/*.swift -o "obj/Softbeam-$arch"
+    xcrun clang -O2 -target "$arch-apple-macos12.0" -c macos/Hardware.c -o "obj/Hardware-$arch.o"
+    xcrun swiftc -swift-version 5 -O -target "$arch-apple-macos12.0" -import-objc-header macos/Hardware.h \
+        macos/*.swift "obj/Hardware-$arch.o" -framework IOKit -o "obj/Softbeam-$arch"
 done
 lipo -create obj/Softbeam-arm64 obj/Softbeam-x86_64 -output "$app/Contents/MacOS/Softbeam"
 lipo -archs "$app/Contents/MacOS/Softbeam"

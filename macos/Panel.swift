@@ -165,6 +165,10 @@ struct PanelView: View {
                     Label(tr("Настройки","Settings"),systemImage:"slider.horizontal.3")
                 }
                 Spacer()
+                Button { s.inspected=""; s.tab=3; s.settings=true } label: {
+                    Label(tr("Монитор","Monitor"),systemImage:"display")
+                }.help(tr("Яркость выбранного экрана во время звонка","Temporary brightness for one display"))
+                Spacer()
                 Button {
                     s.prefs.change(s.ids) { $0.light = Light(); $0.previous = nil; $0.mode = .frame }
                 } label: { Label(tr("Сбросить","Reset"),systemImage:"arrow.counterclockwise") }
@@ -255,6 +259,7 @@ struct PanelView: View {
             Text(tr("Настройки","Settings")).font(.system(size:23,weight:.semibold))
             Picker("",selection:$s.tab) {
                 Text(tr("Общие","General")).tag(0)
+                Text(tr("Экран","Display")).tag(3)
                 Text(tr("Запуск","Startup")).tag(2)
                 Text(tr("Обновления","Updates")).tag(1)
             }.labelsHidden().pickerStyle(.segmented).controlSize(.large)
@@ -289,13 +294,67 @@ struct PanelView: View {
                         }
                     }
                 }.padding(14).background(tile).cornerRadius(12).opacity(s.prefs.shortcuts ? 1 : 0.5)
-            } else if s.tab == 2 { startup } else { updates }
+            } else if s.tab == 2 { startup } else if s.tab == 3 { monitorSettings } else { updates }
             Spacer(minLength:0)
             HStack {
                 Text("Softbeam   /   " + Release.current).foregroundColor(muted)
                 Spacer()
                 Button(tr("Готово","Done")) { s.settings = false }.buttonStyle(Pill(primary:true))
             }
+        }
+    }
+    private func levelText(_ status:MonitorState) -> String {
+        switch status {
+        case .waiting: return tr("Проверяю управление яркостью…","Checking brightness controls…")
+        case .unavailable: return tr("Управление яркостью недоступно. Проверь DDC/CI на мониторе и подключение. Обычная рамка работает.",
+                                "Brightness control unavailable. Check DDC/CI and the connection. The regular frame still works.")
+        case .pending: return tr("Не удалось вернуть яркость. Проверь настройки монитора.","Couldn’t restore brightness. Check your monitor.")
+        case let .manual(n): return tr("Сохраню выбранные вручную \(n)%. Для повтора выключи и снова включи усиление.",
+                                       "Keeping the manual setting of \(n)%. Turn boost off and on to resume.")
+        case let .ready(n): return tr("Текущая яркость монитора \(n)%.","Current monitor brightness is \(n)%.")
+        case let .raised(n,base): return tr("Сейчас \(n)%. После выключения света вернётся \(base)%.",
+                                           "Now \(n)%. Turning off the light restores \(base)%.")
+        }
+    }
+    private func screenSlider(_ name:String,_ field:WritableKeyPath<MonitorOptions,Int>,_ low:Double,_ high:Double) -> some View {
+        let binding=s.monitorBinding(field)
+        return VStack(spacing:4) {
+            HStack {
+                Label(name,systemImage:"sun.max")
+                Spacer()
+                Text("\(binding.wrappedValue)%").monospacedDigit()
+            }
+            Slider(value:Binding(get:{ Double(binding.wrappedValue) },set:{ binding.wrappedValue=Int($0.rounded()) }),
+                   in:low...high,step:1).accessibilityLabel(name).help(name)
+        }
+    }
+    private var monitorSettings: some View {
+        let id=s.monitorID
+        let value=s.prefs.monitor(id)
+        let state=s.levels[id] ?? .waiting
+        let title=s.outputs.first(where: {$0.id == id})?.name ?? ""
+        let canEdit=value.enabled && state.editable
+        return VStack(alignment:.leading,spacing:18) {
+            Picker("",selection:Binding(get:{ s.monitorID },set:{ s.inspected=$0 })) {
+                ForEach(s.ids.indices,id:\.self) { i in
+                    Text(tr("Экран ","Display ")+String(i+1)).tag(s.ids[i])
+                }
+            }.pickerStyle(.segmented).labelsHidden().controlSize(.large).help(tr("Выбрать монитор","Select a display"))
+            VStack(alignment:.leading,spacing:5) {
+                Text(title).lineLimit(1).font(.headline).help(title.isEmpty ? tr("Монитор","Display"):title)
+                Text(levelText(state)).foregroundColor(state.editable ? muted : amber).fixedSize(horizontal:false, vertical:true)
+            }
+            option(tr("Усилить свет на этом экране","Boost light on this display"),
+                   tr("Временно повысить яркость только при включённом свете. При выключении вернётся прежнее значение.",
+                      "Temporarily raise brightness while the light is on. Turning it off restores the original value."),
+                   s.monitorBinding(\.enabled)).disabled(!value.enabled && !state.editable)
+            VStack(spacing:17) {
+                screenSlider(tr("Яркость монитора","Monitor brightness"),\.target,1,100)
+                screenSlider(tr("Затемнение рабочего стола","Desktop dimming"),\.shade,0,70)
+            }.disabled(!canEdit).opacity(canEdit ? 1:0.5)
+            Text(tr("При 0% рабочий стол остаётся без затемнения. Если изменить яркость вручную, Softbeam сохранит твой выбор.",
+                    "At 0% your desktop stays undimmed. If you adjust the monitor manually, Softbeam keeps your choice."))
+                .foregroundColor(muted).fixedSize(horizontal:false,vertical:true)
         }
     }
     private var startup: some View {

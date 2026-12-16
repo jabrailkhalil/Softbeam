@@ -19,6 +19,8 @@ struct Preferences: Codable {
     var display = ""
     var edit = "*"
     var profiles = [String:Profile]()
+    var monitors: [String:MonitorOptions]?
+    func monitor(_ id:String) -> MonitorOptions { monitors?[id] ?? MonitorOptions() }
     var russian = Locale.preferredLanguages.first?.hasPrefix("ru") ?? false
     var reminders = true
     var nextCheck = Date.distantPast
@@ -74,12 +76,53 @@ final class Studio: NSObject, ObservableObject, NSApplicationDelegate, NSWindowD
                 if prefs.shortcuts != oldValue.shortcuts { registerKeys() }
                 if prefs.russian != oldValue.russian { configureMenu() }
                 if active { refresh() }
+                else if prefs.monitors != oldValue.monitors { updateBrightness(force:true) }
             }
         }
     }
     @Published var active = false
-    @Published var settings = false
-    @Published var tab = 0
+    @Published var settings = false { didSet { if running { updateBrightness() } } }
+    @Published var tab = 0 { didSet { if running { updateBrightness() } } }
+    @Published var inspected = "" { didSet { if running { updateBrightness(force:true) } } }
+    @Published var levels=[String:MonitorState]()
+    var monitorID:String {
+        if ids.contains(inspected) { return inspected }
+        return ids.contains(prefs.target) ? prefs.target : ids.first ?? ""
+    }
+    func monitorBinding<T>(_ field: WritableKeyPath<MonitorOptions,T>) -> Binding<T> {
+        let id=monitorID
+        return Binding(get:{ self.prefs.monitor(id)[keyPath:field] },set:{ value in
+            var options=self.prefs.monitors ?? [:]
+            options[id,default:MonitorOptions()][keyPath:field]=value
+            self.prefs.monitors=options
+        })
+    }
+    private let hardware=MonitorQueue()
+    private var poll:Timer?
+    private func shadeLayers() {
+        for (id,layer) in layers {
+            let config=prefs.monitor(id)
+            layer.beam.shade=config.enabled && levels[id]?.boosted == true ? config.shade : 0
+        }
+    }
+    private func updateBrightness(force:Bool=false) {
+        guard !testing else { return }
+        var targets=[String:Int]()
+        for id in layers.keys where active && prefs.monitor(id).enabled {
+            targets[id]=prefs.monitor(id).target
+        }
+        if targets.isEmpty { poll?.invalidate(); poll=nil }
+        else if poll == nil {
+            poll=Timer.scheduledTimer(withTimeInterval:4,repeats:true) { [weak self] _ in
+                self?.updateBrightness(force:true)
+            }
+        }
+        shadeLayers()
+        hardware.update(ids:ids,targets:targets,inspect:settings && tab == 3 ? monitorID : nil,force:force) { [weak self] states in
+            self?.levels=states
+            self?.shadeLayers()
+        }
+    }
     @Published private(set) var loginMode = LoginMode.off
     @Published private(set) var needsApproval = false
     @Published private(set) var loginError = false
@@ -170,10 +213,13 @@ final class Studio: NSObject, ObservableObject, NSApplicationDelegate, NSWindowD
         fit()
         panel.center()
         running = true
+        updateBrightness(force:true)
         configureMenu()
         registerKeys()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(sleeping),
             name: NSWorkspace.willSleepNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(waking),
+            name: NSWorkspace.didWakeNotification, object: nil)
         if !hidden || !item.isVisible { show() }
         if testing {
             DispatchQueue.main.asyncAfter(deadline:.now()+0.35) {
@@ -192,6 +238,7 @@ final class Studio: NSObject, ObservableObject, NSApplicationDelegate, NSWindowD
         screens = next
         outputs = next.map { (id: $0.beamID, name: $0.localizedName) }
         prefs.validate(next.map(\.beamID))
+        updateBrightness(force:true)
         fit()
     }
     func applicationWillTerminate(_ note: Notification) {
@@ -199,6 +246,7 @@ final class Studio: NSObject, ObservableObject, NSApplicationDelegate, NSWindowD
         clearKeys()
         if let ref = handler { RemoveEventHandler(ref) }
         if active { toggle() }
+        hardware.finish()
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if running { show() }
@@ -247,6 +295,7 @@ final class Studio: NSObject, ObservableObject, NSApplicationDelegate, NSWindowD
         if panel.frame != frame { panel.setFrame(frame, display: true) }
     }
     @objc func sleeping(_ note: Notification) { if active { toggle() } }
+    @objc func waking(_ note: Notification) { updateBrightness(force:true) }
     @objc func show() {
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
         if panel.isMiniaturized { panel.deminiaturize(nil) }
@@ -323,6 +372,7 @@ final class Studio: NSObject, ObservableObject, NSApplicationDelegate, NSWindowD
             layer.follow(profile.follow ? NSEvent.mouseLocation : nil)
             if !layer.isVisible { layer.orderFrontRegardless() }
         }
+        updateBrightness()
         if !active || !selected.contains(where: { prefs.profile($0.beamID).follow }) {
             pointerTimer?.invalidate()
             pointerTimer = nil

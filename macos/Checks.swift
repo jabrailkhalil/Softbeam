@@ -11,6 +11,21 @@ func checkMac(_ s: Studio) {
         try! data.write(to: URL(fileURLWithPath: "obj/mac-\(name).png"))
     }
     var p = Preferences()
+    precondition(!p.monitor("1").enabled && p.monitor("1").shade == 0)
+    let temporary=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    var brightness:Int32=9
+    let fake=BrightnessPort(read:{Reading(value:brightness,maximum:100,route:2)},set:{ brightness=$0.value; return true })
+    let channel=BrightnessSession(file:temporary)
+    precondition(channel.sync(fake,target:45) == .raised(45,9) && brightness == 45)
+    precondition(channel.sync(fake,target:61) == .raised(61,9))
+    precondition(BrightnessSession(file:temporary).sync(fake,target:nil) == .ready(9) && brightness == 9)
+    let check=BrightnessSession(file:temporary)
+    precondition(check.sync(fake,target:38) == .raised(38,9))
+    brightness=15
+    precondition(check.sync(fake,target:38) == .manual(15))
+    precondition(check.sync(fake,target:nil) == .ready(15) && !check.pending && brightness == 15)
+    precondition(check.sync(fake,target:10) == .ready(15) && brightness == 15)
+    p.monitors=["2":MonitorOptions(enabled:true,target:45,shade:0)]
     p.display = "*"
     p.validate(["1","2"])
     p.change(["1","2"]) { $0.mode = .softbox }
@@ -21,6 +36,7 @@ func checkMac(_ s: Studio) {
     p.edit = "*"
     p.change(["1","2"]) { $0.light.width = 24 }
     let restored = try! JSONDecoder().decode(Preferences.self,from: JSONEncoder().encode(p))
+    precondition(restored.monitor("2").enabled && !restored.monitor("1").enabled)
     precondition(restored.closeChoice == nil && !restored.startsHidden(atLogin:false))
     for login in [true,false] {
         for manual in [true,false] {
@@ -106,15 +122,19 @@ func checkMac(_ s: Studio) {
     for ru in [true,false] {
         s.prefs.russian = ru
         let actual = s.outputs
-        for scene in 0...6 {
+        for scene in 0...8 {
             if scene == 3 {
                 s.outputs = [(id:"1",name:"Primary"),(id:"2",name:"Secondary")]
                 s.prefs = restored
                 s.prefs.russian = ru
             }
             if scene == 4 { s.prefs.edit = "2" }
-            s.settings = scene == 1 || scene == 2 || scene == 5 || scene == 6
-            s.tab = scene == 2 ? 1 : (scene == 6 ? 2 : 0)
+            s.settings = scene == 1 || scene == 2 || scene >= 5
+            s.tab = scene >= 7 ? 3 : (scene == 2 ? 1 : (scene == 6 ? 2 : 0))
+            if scene >= 7 {
+                s.inspected=scene == 7 ? "2" : "1"
+                s.levels=["2":.raised(45,9),"1":.unavailable]
+            }
             s.update = scene == 2 ? latest : nil
             snapshot(s.panel.contentView!, "\(ru ? "ru" : "en")-\(scene)")
         }
