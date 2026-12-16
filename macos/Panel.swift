@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import ServiceManagement
 
 private let amber = Color(red: 1, green: 0.765, blue: 0.455)
 private let ink = Color(red: 0.098, green: 0.098, blue: 0.118)
@@ -232,11 +233,29 @@ struct PanelView: View {
             Toggle(title,isOn:flag).labelsHidden().toggleStyle(.switch).help(hint)
         }
     }
+    private var closePreferences: some View {
+        HStack(spacing: 8) {
+            Toggle(tr("Спрашивать при закрытии","Ask when closing"), isOn:Binding(
+                get:{ s.prefs.closeChoice == nil },
+                set:{ s.prefs.closeChoice = $0 ? nil : .hide }))
+                .toggleStyle(.checkbox)
+                .help(tr("Выбрать, скрыть панель или выйти, при нажатии на ×.",
+                         "When you close the window, choose whether to hide the panel or quit."))
+            Spacer(minLength:0)
+            Button(tr("Скрыть","Hide")) { s.prefs.closeChoice = .hide }
+                .buttonStyle(Pill(selected:s.prefs.closeChoice == .hide))
+                .help(tr("Всегда скрывать панель, сохраняя свет.","Always hide the panel and keep the light as it is."))
+            Button(tr("Выйти","Quit")) { s.prefs.closeChoice = .quit }
+                .buttonStyle(Pill(selected:s.prefs.closeChoice == .quit))
+                .help(tr("Всегда выключать свет и выходить при закрытии.","Always turn off the light and quit when closing."))
+        }
+    }
     private var preferences: some View {
-        VStack(alignment:.leading,spacing: s.prefs.display == "*" ? 14 : 20) {
+        VStack(alignment:.leading,spacing: s.prefs.display == "*" ? 10 : 15) {
             Text(tr("Настройки","Settings")).font(.system(size:23,weight:.semibold))
             Picker("",selection:$s.tab) {
                 Text(tr("Общие","General")).tag(0)
+                Text(tr("Запуск","Startup")).tag(2)
                 Text(tr("Обновления","Updates")).tag(1)
             }.labelsHidden().pickerStyle(.segmented).controlSize(.large)
             if s.tab == 0 {
@@ -248,6 +267,7 @@ struct PanelView: View {
                         Text("English").tag(false)
                     }.labelsHidden().pickerStyle(.segmented).frame(width:220)
                 }
+                closePreferences
                 if s.prefs.display == "*" { editRow }
                 option(tr("Оставлять Dock открытым","Keep the Dock clear") + (s.different(\.clearDock) ? "  ±" : ""),
                     tr("Свет доходит только до Dock и строки меню. Отключи, чтобы продлить свет до края.",
@@ -269,7 +289,7 @@ struct PanelView: View {
                         }
                     }
                 }.padding(14).background(tile).cornerRadius(12).opacity(s.prefs.shortcuts ? 1 : 0.5)
-            } else { updates }
+            } else if s.tab == 2 { startup } else { updates }
             Spacer(minLength:0)
             HStack {
                 Text("Softbeam   /   " + Release.current).foregroundColor(muted)
@@ -277,6 +297,52 @@ struct PanelView: View {
                 Button(tr("Готово","Done")) { s.settings = false }.buttonStyle(Pill(primary:true))
             }
         }
+    }
+    private var startup: some View {
+        VStack(alignment:.leading,spacing:22) {
+            VStack(alignment:.leading,spacing:12) {
+                Label(tr("При входе в macOS","At login"),systemImage:"power").font(.headline)
+                if #available(macOS 13, *) {
+                    Picker(tr("Автозапуск","Start at login"),selection:Binding(
+                        get:{ s.loginMode },set:{ s.setLogin($0) })) {
+                        Text(tr("Выкл.","Off")).tag(LoginMode.off)
+                        Text(tr("С окном","Show panel")).tag(LoginMode.panel)
+                        Text(tr("В меню","Menu bar")).tag(LoginMode.menu)
+                    }.labelsHidden().pickerStyle(.segmented).controlSize(.large)
+                    if s.needsApproval || s.loginError {
+                        Text(s.needsApproval ?
+                             tr("Разреши автозапуск Softbeam в системных настройках.","Allow Softbeam in Login Items in System Settings.") :
+                             tr("Не удалось изменить автозапуск. Проверь, что Softbeam в папке «Программы».","Couldn’t change login settings. Check that Softbeam is in Applications."))
+                            .foregroundColor(amber).fixedSize(horizontal:false,vertical:true)
+                        Button(tr("Открыть настройки входа","Open Login Items")) {
+                            SMAppService.openSystemSettingsLoginItems()
+                        }.buttonStyle(Pill())
+                    } else {
+                        Text(tr("Выбери, запускать ли Softbeam при входе в свою учётную запись.",
+                                "Choose whether to start Softbeam when you sign in."))
+                            .foregroundColor(muted).fixedSize(horizontal:false,vertical:true)
+                    }
+                } else {
+                    Text(tr("Для настройки автозапуска из Softbeam нужна macOS 13 или новее.",
+                            "Setting up login items in Softbeam requires macOS 13 or later."))
+                        .foregroundColor(muted).fixedSize(horizontal:false,vertical:true)
+                }
+            }.padding(16).frame(maxWidth:.infinity,alignment:.leading).background(tile).cornerRadius(14)
+            VStack(alignment:.leading,spacing:12) {
+                Label(tr("Обычный запуск","Manual launch"),systemImage:"cursorarrow.click").font(.headline)
+                Picker(tr("Обычный запуск","Manual launch"),selection:Binding(
+                    get:{ s.prefs.launchInMenu == true },set:{ s.prefs.launchInMenu = $0 })) {
+                    Text(tr("С окном","Show panel")).tag(false)
+                    Text(tr("В строке меню","Menu bar only")).tag(true)
+                }.labelsHidden().pickerStyle(.segmented).controlSize(.large)
+                Text(tr("Когда ты сам открываешь приложение из Finder или Dock.",
+                        "When you open the app yourself from Finder or the Dock."))
+                    .foregroundColor(muted).fixedSize(horizontal:false,vertical:true)
+            }.padding(16).background(tile).cornerRadius(14)
+            Label(tr("При запуске свет выключен. Открой панель через значок солнца в строке меню.",
+                     "The light starts off. Use the sun in the menu bar to open the panel."),systemImage:"sun.max")
+                .foregroundColor(muted).fixedSize(horizontal:false,vertical:true)
+        }.onAppear { s.refreshLogin() }
     }
     private var updates: some View {
         Group {

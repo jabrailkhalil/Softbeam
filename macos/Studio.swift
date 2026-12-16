@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Carbon.HIToolbox
+import ServiceManagement
 
 struct Profile: Codable, Equatable {
     var light = Light()
@@ -11,6 +12,9 @@ struct Profile: Codable, Equatable {
     var radius = 110
 }
 
+enum CloseChoice: String, Codable { case hide, quit }
+enum LoginMode { case off, panel, menu }
+
 struct Preferences: Codable {
     var display = ""
     var edit = "*"
@@ -20,6 +24,13 @@ struct Preferences: Codable {
     var nextCheck = Date.distantPast
     var skipped = ""
     var shortcuts = true
+    // Absent in older saved profiles. A missing choice always means ask first.
+    var closeChoice: CloseChoice?
+    var launchInMenu: Bool?
+    var loginInMenu: Bool?
+    func startsHidden(atLogin: Bool) -> Bool {
+        (atLogin ? loginInMenu : launchInMenu) == true
+    }
     static let key = "Softbeam.Lighting.v1"
     static func read() -> Self {
         guard let data = UserDefaults.standard.data(forKey: key),
@@ -69,6 +80,9 @@ final class Studio: NSObject, ObservableObject, NSApplicationDelegate, NSWindowD
     @Published var active = false
     @Published var settings = false
     @Published var tab = 0
+    @Published private(set) var loginMode = LoginMode.off
+    @Published private(set) var needsApproval = false
+    @Published private(set) var loginError = false
     @Published var checking = false
     @Published var checked = false
     @Published var problem = false
@@ -101,7 +115,43 @@ final class Studio: NSObject, ObservableObject, NSApplicationDelegate, NSWindowD
     private var hotkeys = [EventHotKeyRef]()
     private var handler: EventHandlerRef?
     func t(_ ru: String, _ en: String) -> String { prefs.russian ? ru : en }
+    func refreshLogin() {
+        guard !testing, #available(macOS 13, *) else { return }
+        let status = SMAppService.mainApp.status
+        needsApproval = status == .requiresApproval
+        loginMode = status == .enabled || needsApproval ? (prefs.loginInMenu == true ? .menu : .panel) : .off
+        if status == .enabled { loginError = false }
+    }
+    func setLogin(_ mode: LoginMode) {
+        guard !testing, #available(macOS 13, *) else { return }
+        let service = SMAppService.mainApp
+        loginError = false
+        do {
+            if mode == .off {
+                if service.status != .notRegistered { try service.unregister() }
+            } else {
+                if service.status != .enabled && service.status != .requiresApproval {
+                    try service.register()
+                }
+                prefs.loginInMenu = mode == .menu
+            }
+        } catch {
+            if mode != .off && service.status == .requiresApproval { prefs.loginInMenu = mode == .menu }
+            else { loginError = true }
+        }
+        refreshLogin()
+        if loginMode != mode { loginError = true }
+    }
+    func applicationDidBecomeActive(_ notification: Notification) {
+        if running { refreshLogin() }
+    }
     func applicationDidFinishLaunching(_ note: Notification) {
+        // The launch Apple event is available only during this callback.
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        let atLogin = event?.eventID == kAEOpenApplication &&
+            event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+        let hidden = prefs.startsHidden(atLogin: atLogin)
+        refreshLogin()
         prefs.validate(screens.map(\.beamID))
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         panel = NSWindow(contentRect: NSRect(x:0,y:0,width:460,height:688),
@@ -124,7 +174,7 @@ final class Studio: NSObject, ObservableObject, NSApplicationDelegate, NSWindowD
         registerKeys()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(sleeping),
             name: NSWorkspace.willSleepNotification, object: nil)
-        show()
+        if !hidden || !item.isVisible { show() }
         if testing {
             DispatchQueue.main.asyncAfter(deadline:.now()+0.35) {
                 checkMac(self)
@@ -155,9 +205,36 @@ final class Studio: NSObject, ObservableObject, NSApplicationDelegate, NSWindowD
         return true
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if active { toggle() }
-        NSApp.terminate(nil)
-        return true
+        guard sender === panel else { return true }
+        guard sender.attachedSheet == nil else { return false }
+        if let action = prefs.closeChoice {
+            finishClose(action, remember: false)
+            return false
+        }
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = t("Закрыть Softbeam?", "Close Softbeam?")
+        alert.informativeText = t(
+            "Скрытую панель можно открыть через значок солнца в строке меню. При выходе свет выключится. Выбор можно изменить в «Настройки → Общие».",
+            "Reopen the hidden panel from the sun in the menu bar. Quitting turns off the light. Change this later in Settings → General.")
+        alert.addButton(withTitle: t("Скрыть панель", "Hide panel"))
+        alert.addButton(withTitle: t("Выйти", "Quit"))
+        alert.addButton(withTitle: t("Отмена", "Cancel")).keyEquivalent = "\u{1b}"
+        alert.showsSuppressionButton = true
+        let remember = alert.suppressionButton
+        remember?.title = t("Запомнить выбор", "Remember my choice")
+        remember?.state = .off
+        alert.beginSheetModal(for: sender) { [weak self] response in
+            guard response == .alertFirstButtonReturn || response == .alertSecondButtonReturn else { return }
+            self?.finishClose(response == .alertFirstButtonReturn ? .hide : .quit,
+                              remember: remember?.state == .on)
+        }
+        return false
+    }
+    func finishClose(_ action: CloseChoice, remember: Bool) {
+        if remember { prefs.closeChoice = action }
+        if action == .hide { panel.orderOut(nil) }
+        else { DispatchQueue.main.async { NSApp.terminate(nil) } }
     }
     func windowDidChangeScreen(_ notification: Notification) { if running { fit() } }
     func fit() {
@@ -171,6 +248,7 @@ final class Studio: NSObject, ObservableObject, NSApplicationDelegate, NSWindowD
     }
     @objc func sleeping(_ note: Notification) { if active { toggle() } }
     @objc func show() {
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
         if panel.isMiniaturized { panel.deminiaturize(nil) }
         fit()
         panel.makeKeyAndOrderFront(nil)

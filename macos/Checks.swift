@@ -2,6 +2,14 @@ import AppKit
 import SwiftUI
 
 func checkMac(_ s: Studio) {
+    func snapshot(_ view: NSView, _ name: String) {
+        view.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+        let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+        view.cacheDisplay(in: view.bounds, to: image)
+        let data = image.representation(using: .png, properties: [:])!
+        try! data.write(to: URL(fileURLWithPath: "obj/mac-\(name).png"))
+    }
     var p = Preferences()
     p.display = "*"
     p.validate(["1","2"])
@@ -13,6 +21,20 @@ func checkMac(_ s: Studio) {
     p.edit = "*"
     p.change(["1","2"]) { $0.light.width = 24 }
     let restored = try! JSONDecoder().decode(Preferences.self,from: JSONEncoder().encode(p))
+    precondition(restored.closeChoice == nil && !restored.startsHidden(atLogin:false))
+    for login in [true,false] {
+        for manual in [true,false] {
+            var launch = restored
+            launch.loginInMenu = login
+            launch.launchInMenu = manual
+            let decoded = try! JSONDecoder().decode(Preferences.self,from: JSONEncoder().encode(launch))
+            precondition(decoded.startsHidden(atLogin:true) == login && decoded.startsHidden(atLogin:false) == manual)
+        }
+    }
+    var saved = restored
+    saved.closeChoice = .quit
+    let restoredQuit = try! JSONDecoder().decode(Preferences.self,from: JSONEncoder().encode(saved))
+    precondition(restoredQuit.closeChoice == .quit && restoredQuit.profile("2") == p.profile("2"))
     precondition(restored.profile("1").light.width == 24 && restored.profile("2").light.width == 24)
     precondition(restored.profile("1").light.kelvin == 5600 && restored.profile("2").light.kelvin == 3200)
     p.validate(["1"])
@@ -25,11 +47,35 @@ func checkMac(_ s: Studio) {
     s.later(skip:true)
     precondition(s.prefs.skipped == latest.tag_name && s.update == nil)
     guard let screen = NSScreen.screens.first else { fatalError("No screen") }
+    precondition(!s.panel.isVisible && !s.active && s.layers.isEmpty)
+    s.show()
     precondition(s.panel.isVisible)
     s.prefs.change(s.ids) { $0.light.brightness = 1 }
     s.command(0)
     precondition(s.active && s.layers[screen.beamID]?.frame == screen.visibleFrame)
     precondition(s.layers[screen.beamID]?.ignoresMouseEvents == true)
+    for ru in [true, false] {
+        s.prefs.russian = ru
+        s.panel.performClose(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.45))
+        guard let sheet = s.panel.attachedSheet, let view = sheet.contentView else {
+            fatalError("Closing the window must ask before exiting")
+        }
+        snapshot(view, ru ? "ru-close" : "en-close")
+        s.panel.endSheet(sheet, returnCode: .alertThirdButtonReturn)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.45))
+        precondition(s.panel.attachedSheet == nil && s.panel.isVisible && s.active && s.prefs.closeChoice == nil)
+    }
+    s.finishClose(.hide, remember: false)
+    precondition(!s.panel.isVisible && s.active && s.prefs.closeChoice == nil)
+    s.show()
+    s.finishClose(.hide, remember: true)
+    precondition(!s.panel.isVisible && s.active && s.prefs.closeChoice == .hide)
+    s.show()
+    s.panel.performClose(nil)
+    precondition(!s.panel.isVisible && s.active && s.layers[screen.beamID]?.isVisible == true)
+    s.prefs.closeChoice = nil
+    s.show()
     s.prefs.change(s.ids) { $0.clearDock = false }
     precondition(s.layers[screen.beamID]?.frame == screen.frame)
     s.command(0)
@@ -60,23 +106,17 @@ func checkMac(_ s: Studio) {
     for ru in [true,false] {
         s.prefs.russian = ru
         let actual = s.outputs
-        for scene in 0...5 {
+        for scene in 0...6 {
             if scene == 3 {
                 s.outputs = [(id:"1",name:"Primary"),(id:"2",name:"Secondary")]
                 s.prefs = restored
                 s.prefs.russian = ru
             }
             if scene == 4 { s.prefs.edit = "2" }
-            s.settings = scene == 1 || scene == 2 || scene == 5
-            s.tab = scene == 2 ? 1 : 0
+            s.settings = scene == 1 || scene == 2 || scene == 5 || scene == 6
+            s.tab = scene == 2 ? 1 : (scene == 6 ? 2 : 0)
             s.update = scene == 2 ? latest : nil
-            let host = s.panel.contentView!
-            host.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until:Date().addingTimeInterval(0.12))
-            let image = host.bitmapImageRepForCachingDisplay(in:host.bounds)!
-            host.cacheDisplay(in:host.bounds,to:image)
-            let data = image.representation(using:.png,properties:[:])!
-            try! data.write(to: URL(fileURLWithPath:"obj/mac-\(ru ? "ru" : "en")-\(scene).png"))
+            snapshot(s.panel.contentView!, "\(ru ? "ru" : "en")-\(scene)")
         }
         s.outputs = actual
         s.prefs = Preferences()
