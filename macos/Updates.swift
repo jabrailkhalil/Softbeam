@@ -35,7 +35,7 @@ extension Studio {
                 guard let self = self else { return }
                 self.checking = false
                 guard manual || self.prefs.reminders else { return }
-                guard status == 200, let release = parsed, release.download != nil || !release.newer else {
+                guard status == 200, let release = parsed, release.download != nil else {
                     if manual { self.problem = true }
                     self.prefs.nextCheck = Date().addingTimeInterval(3600)
                     return

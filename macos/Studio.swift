@@ -57,9 +57,9 @@ final class Studio: NSObject, ObservableObject, NSApplicationDelegate, NSWindowD
     @Published var keyOK = [Bool](repeating: false, count: 4)
     var testing = false
     private var running = false
-    private var panel: NSWindow!
+    private(set) var panel: NSWindow!
     private var item: NSStatusItem!
-    private var layers: [String: LightLayer] = [:]
+    private(set) var layers: [String: LightLayer] = [:]
     private var pointerTimer: Timer?
     private var reminderTimer: Timer?
     private var hotkeys = [EventHotKeyRef]()
@@ -89,6 +89,13 @@ final class Studio: NSObject, ObservableObject, NSApplicationDelegate, NSWindowD
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(sleeping),
             name: NSWorkspace.willSleepNotification, object: nil)
         show()
+        if testing {
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.35) {
+                checkMac(self)
+                NSApp.terminate(nil)
+            }
+            return
+        }
         check(manual: false)
         reminderTimer = Timer.scheduledTimer(withTimeInterval: 900, repeats: true) { [weak self] _ in self?.check(manual: false) }
     }

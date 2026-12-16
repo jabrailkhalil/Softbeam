@@ -17,6 +17,15 @@ func checkMac(_ s: Studio) {
     s.later(skip:true)
     precondition(s.prefs.skipped == latest.tag_name && s.update == nil)
     guard let screen = s.screens.first else { fatalError("No screen") }
+    precondition(s.panel.isVisible)
+    s.prefs.light.brightness = 1
+    s.command(0)
+    precondition(s.active && s.layers[screen.beamID]?.frame == screen.visibleFrame)
+    precondition(s.layers[screen.beamID]?.ignoresMouseEvents == true)
+    s.prefs.clearDock = false
+    precondition(s.layers[screen.beamID]?.frame == screen.frame)
+    s.command(0)
+    precondition(!s.active && s.layers.isEmpty)
     let layer = LightLayer(area: screen.visibleFrame)
     precondition(layer.ignoresMouseEvents && !layer.canBecomeKey && layer.frame == screen.visibleFrame)
     layer.follow(CGPoint(x: layer.frame.minX + 18, y: layer.frame.midY))
@@ -46,18 +55,13 @@ func checkMac(_ s: Studio) {
             s.settings = scene != 0
             s.tab = scene == 2 ? 1 : 0
             s.update = scene == 2 ? latest : nil
-            let host = NSHostingView(rootView: PanelView(s:s).frame(width:460,height:688))
-            let win = NSWindow(contentRect:NSRect(x:0,y:0,width:460,height:688),styleMask:.borderless, backing:.buffered,defer:false)
-            win.isReleasedWhenClosed = false
-            win.appearance = NSAppearance(named:.darkAqua)
-            win.contentView = host
+            let host = s.panel.contentView!
             host.layoutSubtreeIfNeeded()
             RunLoop.main.run(until:Date().addingTimeInterval(0.12))
             let image = host.bitmapImageRepForCachingDisplay(in:host.bounds)!
             host.cacheDisplay(in:host.bounds,to:image)
             let data = image.representation(using:.png,properties:[:])!
             try! data.write(to: URL(fileURLWithPath:"obj/mac-\(ru ? "ru" : "en")-\(scene).png"))
-            win.close()
         }
     }
     print("Softbeam \(Release.current): macOS checks passed")

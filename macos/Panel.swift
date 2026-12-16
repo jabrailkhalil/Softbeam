@@ -49,7 +49,7 @@ private struct ScreenPreview: View {
         .frame(width: 149, height: 85).cornerRadius(6)
         .padding(4).background(ink).cornerRadius(9)
         .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.white.opacity(0.32)))
-        .rotationEffect(.degrees(-5)).shadow(color:.black.opacity(0.5), radius:10, y:6)
+        .drawingGroup().rotationEffect(.degrees(-5)).shadow(color:.black.opacity(0.5), radius:10, y:6)
         .accessibilityHidden(true)
     }
 }
@@ -72,7 +72,7 @@ struct PanelView: View {
                         Image(systemName: s.settings ? "arrow.left" : "slider.horizontal.3")
                             .font(.system(size: 17)).frame(width: 32,height: 32).contentShape(Rectangle())
                     }.buttonStyle(.plain).help(s.settings ? tr("Назад","Back") : tr("Настройки","Settings"))
-                }.padding(.top, 16)
+                }.padding(.top, 29)
                 if s.settings { preferences } else { lighting }
             }
             .padding(.horizontal,24).padding(.bottom,18)
@@ -168,8 +168,15 @@ struct PanelView: View {
                 Spacer()
                 Text("\(value.wrappedValue)" + suffix).monospacedDigit().foregroundColor(amber)
             }
-            Slider(value:Binding(get:{ Double(value.wrappedValue) },set:{ value.wrappedValue = Int($0.rounded()) }),
-                   in:range,step:step).accessibilityLabel(label)
+            Slider(value:Binding(get:{ Double(value.wrappedValue) },set:{ v in
+                let rounded = Int(range.lowerBound + ((v-range.lowerBound)/step).rounded()*step)
+                if rounded != value.wrappedValue { value.wrappedValue = rounded }
+            }), in:range).accessibilityLabel(label)
+                .accessibilityValue("\(value.wrappedValue)" + suffix)
+                .accessibilityAdjustableAction { direction in
+                    let delta = direction == .increment ? step : -step
+                    value.wrappedValue = Int(min(range.upperBound,max(range.lowerBound,Double(value.wrappedValue)+delta)))
+                }
         }
     }
     private var controls: some View {
@@ -263,8 +270,10 @@ struct PanelView: View {
     }
     private var updateText: String {
         if s.problem { return tr("GitHub недоступен. Попробуй позже.","GitHub is unavailable. Try again later.") }
+        if s.prefs.skipped.compare("v"+Release.current, options:.numeric) == .orderedDescending {
+            return tr("Пропущена версия ","Skipped ") + s.prefs.skipped
+        }
         if s.checked { return tr("Новых версий нет.","You’re up to date.") }
-        if !s.prefs.skipped.isEmpty { return tr("Пропущена версия ","Skipped ") + s.prefs.skipped }
         return tr("Можно проверить вручную в любое время.","Check manually at any time.")
     }
 }

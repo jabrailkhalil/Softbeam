@@ -23,3 +23,17 @@ jobs:
             obj/mac-*.png
           if-no-files-found: error
           retention-days: 7
+  intel:
+    needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 6
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: macOS
+      - name: Launch the universal build on Intel
+        run: |
+          test "$(uname -m)" = x86_64
+          ditto -x -k dist/Softbeam-macOS.zip dist
+          codesign --verify --strict dist/Softbeam.app
+          dist/Softbeam.app/Contents/MacOS/Softbeam --self-test
