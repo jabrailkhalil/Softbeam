@@ -13,7 +13,7 @@ for size in [16,32,128,256,512] {
         let path = CGPath(roundedRect:CGRect(x:1,y:1,width:62,height:62),cornerWidth:15,cornerHeight:15,transform:nil)
         c.addPath(path)
         c.clip()
-        let ramp = CGGradient(colorsSpace:CGColorSpaceCreateDeviceRGB(),components:[1,0.92,0.60,1,1,0.57,0.27,1],locations:[0,1],count:2)!
+        let ramp = CGGradient(colorSpace:CGColorSpaceCreateDeviceRGB(),colorComponents:[1,0.92,0.60,1,1,0.57,0.27,1],locations:[0,1],count:2)!
         c.drawLinearGradient(ramp,start:CGPoint(x:17,y:-8),end:CGPoint(x:47,y:72),options:[])
         let ink = CGColor(red:0.13,green:0.11,blue:0.12,alpha:1)
         c.setStrokeColor(ink)
