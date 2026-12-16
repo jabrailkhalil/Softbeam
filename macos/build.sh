@@ -12,7 +12,7 @@ for arch in arm64 x86_64; do
 done
 lipo -create obj/Softbeam-arm64 obj/Softbeam-x86_64 -output "$app/Contents/MacOS/Softbeam"
 lipo -archs "$app/Contents/MacOS/Softbeam"
-lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/Softbeam"
+lipo "$app/Contents/MacOS/Softbeam" -verify_arch arm64 x86_64
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --strict --verbose=2 "$app"
 ditto -c -k --sequesterRsrc --keepParent "$app" dist/Softbeam-macOS.zip
