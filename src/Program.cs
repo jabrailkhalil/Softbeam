@@ -9,9 +9,9 @@ using System.Windows.Markup;
 [assembly: AssemblyTitle("Softbeam")]
 [assembly: AssemblyDescription("Monitor lighting for video calls")]
 [assembly: AssemblyProduct("Softbeam")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
-[assembly: AssemblyInformationalVersion("1.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyInformationalVersion("1.1.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace Softbeam
@@ -65,6 +65,7 @@ namespace Softbeam
                     var app=Init();
                     var desk=new Desk(Settings.Read(Settings.FileName));
                     app.MainWindow=desk;
+                    desk.Loaded += delegate { desk.StartUpdates(); };
                     foreach (string command in Verbs)
                     {
                         var signal=new EventWaitHandle(false,EventResetMode.AutoReset,Prefix+command);

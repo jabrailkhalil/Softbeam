@@ -15,6 +15,7 @@ namespace Softbeam
         readonly bool[] registered=new bool[4];
         readonly DispatcherTimer saveTimer=new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(400) };
         readonly DispatcherTimer refreshTimer=new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(350) };
+        readonly DispatcherTimer pointerTimer=new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(22) };
         Forms.NotifyIcon tray;
         System.Drawing.Icon smallIcon;
         IntPtr hwnd;
@@ -25,6 +26,7 @@ namespace Softbeam
         {
             saveTimer.Tick += delegate { Save(); };
             refreshTimer.Tick += delegate { DisplaysChanged(); };
+            pointerTimer.Tick += delegate { FollowCursor(); };
             SourceInitialized += delegate {
                 hwnd=new WindowInteropHelper(this).Handle;
                 HwndSource.FromHwnd(hwnd).AddHook(Messages);
@@ -41,6 +43,7 @@ namespace Softbeam
             };
             Closed += delegate {
                 closing=true;
+                updateTimer.Stop();
                 refreshTimer.Stop();
                 StopAll();
                 Save();
@@ -106,10 +109,10 @@ namespace Softbeam
                     case 403:Adjust(-5);break;
                 }
             }
-            if (message==0x7E) // WM_DISPLAYCHANGE
+            if (message==0x7E || (message==0x1A && (int)w==0x2F)) // WM_DISPLAYCHANGE or SPI_SETWORKAREA
             {
                 // A former secondary may now be the only usable screen.
-                if (active) SetActive(false);
+                if (message==0x7E && active) SetActive(false);
                 refreshTimer.Stop();
                 refreshTimer.Start();
             }
@@ -180,9 +183,17 @@ namespace Softbeam
 
         void StopAll()
         {
+            pointerTimer.Stop();
             foreach (Overlay layer in layers.Values) layer.Close();
             layers.Clear();
             captureFailed=false;
+        }
+
+        void FollowCursor()
+        {
+            System.Drawing.Point p;
+            System.Drawing.Point? pos=s.Follow && Native.GetCursorPos(out p) ? p : (System.Drawing.Point?)null;
+            foreach (Overlay layer in layers.Values) layer.Follow(pos);
         }
 
         void Illuminate()
@@ -199,12 +210,14 @@ namespace Softbeam
                     if (layers.TryGetValue(key,out layer)) { layer.Close(); layers.Remove(key); }
                     continue;
                 }
+                var area=s.ClearTaskbar ? screen.WorkingArea : screen.Bounds;
                 if (!layers.TryGetValue(key,out layer))
                 {
-                    layer=new Overlay(screen.Bounds);
+                    layer=new Overlay(area);
                     layers.Add(key,layer);
                     raised=true;
                 }
+                else if (layer.Area!=area) { layer.Position(area); raised=true; }
                 layer.Update(s,shape.Value);
                 if (s.Exclude && !layer.ExclusionActive) failed=true;
             }
@@ -212,6 +225,8 @@ namespace Softbeam
                 Warn(T("Приложение записи может видеть свет. Проверь предпросмотр.",
                        "The light may be visible in recordings. Check the capture preview."));
             captureFailed=failed;
+            FollowCursor();
+            pointerTimer.IsEnabled=s.Follow;
             if (raised || s.Mode==Shape.Box)
             {
                 KeepVisible();
@@ -239,6 +254,11 @@ namespace Softbeam
             if (active) Illuminate();
             Paint();
             UpdateTray();
+            QueueSave();
+        }
+
+        void QueueSave()
+        {
             dirty=true;
             saveTimer.Stop();
             saveTimer.Start();

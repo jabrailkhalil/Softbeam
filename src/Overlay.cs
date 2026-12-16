@@ -35,6 +35,8 @@ namespace Softbeam
         public static extern IntPtr MonitorFromPoint(System.Drawing.Point p, uint flags);
         [DllImport("user32.dll")]
         public static extern bool GetWindowRect(IntPtr hwnd,out Bounds rect);
+        [DllImport("user32.dll")]
+        public static extern bool GetCursorPos(out System.Drawing.Point p);
         [StructLayout(LayoutKind.Sequential)]
         public struct Bounds { public int Left, Top, Right, Bottom; }
         public static double Scale(Screen screen)
@@ -49,6 +51,37 @@ namespace Softbeam
     {
         internal Settings State;
         internal Shape Mode;
+        readonly RadialGradientBrush clear = new RadialGradientBrush {
+            MappingMode=BrushMappingMode.Absolute, SpreadMethod=GradientSpreadMethod.Pad,
+            GradientStops=new GradientStopCollection {
+                new GradientStop(Colors.Transparent,0),
+                new GradientStop(Colors.Transparent,0.65),
+                new GradientStop(Colors.White,1)
+            }
+        };
+        internal void Pointer(Point? position)
+        {
+            if (position==null || State==null || !State.Follow)
+            {
+                if (OpacityMask!=null) OpacityMask=null;
+                return;
+            }
+            Point p=position.Value;
+            double r=State.Radius, w=ActualWidth, h=ActualHeight;
+            double reach=Math.Min(w,h)*State.Width/100.0+r+1;
+            double x=Math.Min(p.X,w-p.X), y=Math.Min(p.Y,h-p.Y);
+            // Nothing needs repainting when the pointer is in the clear centre.
+            if (x < -r || y < -r || (Mode==Shape.Frame && Math.Min(x,y)>reach) ||
+                (Mode==Shape.Top && p.Y>reach) || (Mode==Shape.Sides && x>reach))
+            {
+                if (OpacityMask!=null) OpacityMask=null;
+                return;
+            }
+            if (OpacityMask==clear && clear.Center==p && clear.RadiusX==r) return;
+            clear.RadiusX=clear.RadiusY=r;
+            clear.Center=clear.GradientOrigin=p;
+            if (OpacityMask==null) OpacityMask=clear;
+        }
         public LightSurface() { RenderOptions.SetEdgeMode(this, EdgeMode.Aliased); }
         protected override void OnRender(DrawingContext dc)
         {
@@ -60,6 +93,7 @@ namespace Softbeam
     {
         readonly LightSurface surface = new LightSurface();
         internal readonly IntPtr Handle;
+        internal System.Drawing.Rectangle Area { get; private set; }
         bool? excluded;
         public bool ExclusionActive { get; private set; }
 
@@ -93,6 +127,7 @@ namespace Softbeam
 
         public void Position(System.Drawing.Rectangle area)
         {
+            Area=area;
             // Moving onto a different DPI display can trigger synchronous WM_DPICHANGED.
             // Re-apply the physical bounds if Windows picked a different suggested size.
             for (int attempt=0; attempt<2; ++attempt)
@@ -102,6 +137,14 @@ namespace Softbeam
                 if (Native.GetWindowRect(Handle,out r) && r.Left==area.Left && r.Top==area.Top &&
                     r.Right==area.Right && r.Bottom==area.Bottom) break;
             }
+        }
+
+        internal void Follow(System.Drawing.Point? cursor)
+        {
+            if (!cursor.HasValue) { surface.Pointer(null); return; }
+            var p=cursor.Value;
+            var dpi=VisualTreeHelper.GetDpi(surface);
+            surface.Pointer(new Point((p.X-Area.Left)/dpi.DpiScaleX,(p.Y-Area.Top)/dpi.DpiScaleY));
         }
 
         public void Update(Settings s, Shape mode)

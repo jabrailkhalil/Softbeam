@@ -19,6 +19,10 @@ namespace Softbeam
         public string Display = "";
         public bool English = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != "ru";
         public bool Exclude = true, Keys = true;
+        public bool ClearTaskbar = true, Follow = true, Reminders = true;
+        public int Radius = 110;
+        public string Skipped = "";
+        public DateTime NextCheck = DateTime.MinValue;
         public Settings PreviousLight;
         public const string All = "*";
         public static string FileName
@@ -74,6 +78,15 @@ namespace Softbeam
                 if (map.ContainsKey("language")) s.English = map["language"] == "en";
                 s.Keys = get("keys",1) != 0;
                 s.Exclude = get("exclude",1) != 0;
+                s.ClearTaskbar = get("clearTaskbar",1) != 0;
+                s.Follow = get("follow",1) != 0;
+                s.Radius = Clamp(get("radius",110),50,200);
+                s.Reminders = get("reminders",1) != 0;
+                if (map.ContainsKey("skipped") && Releases.Parse(map["skipped"])!=null) s.Skipped = map["skipped"];
+                DateTime due;
+                if (map.ContainsKey("nextCheck") && DateTime.TryParseExact(map["nextCheck"],"o",
+                    CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out due) && due<=DateTime.UtcNow.AddDays(2))
+                    s.NextCheck=due.ToUniversalTime();
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
@@ -88,7 +101,10 @@ namespace Softbeam
                 string temp = path + ".tmp";
                 var lines=new List<string> { "level="+Level, "kelvin="+Kelvin, "width="+Width, "softness="+Softness,
                     "mode="+(int)Mode, "screen="+Display, "language="+(English ? "en":"ru"),
-                    "keys="+(Keys ? 1:0), "exclude="+(Exclude ? 1:0) };
+                    "keys="+(Keys ? 1:0), "exclude="+(Exclude ? 1:0),
+                    "clearTaskbar="+(ClearTaskbar ? 1:0), "follow="+(Follow ? 1:0), "radius="+Radius,
+                    "reminders="+(Reminders ? 1:0), "skipped="+Skipped,
+                    "nextCheck="+NextCheck.ToString("o",CultureInfo.InvariantCulture) };
                 if (IsMax && PreviousLight!=null)
                 {
                     lines.Add("previousLevel="+PreviousLight.Level);

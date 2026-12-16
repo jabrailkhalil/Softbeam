@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Media;
@@ -14,6 +15,9 @@ namespace Softbeam
 {
     internal static class Checks
     {
+        [DllImport("user32.dll")]
+        static extern IntPtr WindowFromPoint(System.Drawing.Point p);
+
         static int assertions;
         public static void Check(bool value,string label)
         {
@@ -52,11 +56,19 @@ namespace Softbeam
             var loaded=Settings.Read(path);
             Check(loaded.Level==61 && loaded.Kelvin==5200 && loaded.Width==18 && loaded.Softness==64,"persist light");
             Check(!loaded.Keys && loaded.English && loaded.Mode==Shape.Sides && loaded.Display==Settings.All,"persist options");
+            Check(loaded.ClearTaskbar && loaded.Follow && loaded.Reminders && loaded.Radius==110,"new defaults");
+            loaded.ClearTaskbar=false; loaded.Follow=false; loaded.Radius=150;
+            loaded.Skipped="v1.10.0"; loaded.NextCheck=DateTime.UtcNow.AddDays(1); loaded.Reminders=false;
+            Check(loaded.Write(path),"save reminder and pointer");
+            var saved=Settings.Read(path);
+            Check(!saved.ClearTaskbar && !saved.Follow && saved.Radius==150,"persist pointer");
+            Check(!saved.Reminders && saved.Skipped==loaded.Skipped && saved.NextCheck==loaded.NextCheck,"persist reminder");
             loaded.PreviousLight=loaded.Copy();
             loaded.SetLight(100,6500,24,12);
             Check(loaded.Write(path) && Settings.Read(path).PreviousLight.Kelvin==5200,"recall settings across restarts");
             File.WriteAllText(path,"level=-50\nmode=7\nwidth=47895\nsoftness=40\nkelvin=99999999999999");
             var bad=Settings.Read(path);
+            Check(bad.Follow && bad.ClearTaskbar && bad.Reminders,"upgrade without new keys");
             Check(bad.Level==1 && bad.Mode==Shape.Frame && bad.Width==36 && bad.Softness==40 && bad.Kelvin==5600,"invalid values");
             File.Delete(path);
             s.Mode=Shape.Box;
@@ -103,6 +115,63 @@ namespace Softbeam
             }
         }
 
+        static void Updates()
+        {
+            const string sample="{\"tag_name\":\"v1.10.0\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"Softbeam.exe\",\"state\":\"uploaded\"}]}";
+            var next=Releases.Decode(sample);
+            var prefs=new Settings();
+            Check(next==new Version("1.10.0") && Releases.Show(next,prefs,false),"compare numeric versions");
+            Check(!Releases.Show(Releases.Current,prefs,true),"no repeat");
+            Check(!Releases.Show(new Version("0.9.9"),prefs,false),"no downgrade");
+            foreach (string invalid in new[]{"v1","v1.2.3-beta","v1.2.3/evil","v1.2.3\n","v1.2.3.4","v01.1.1","v1.0.0?","","v-1.0.1"})
+                Check(Releases.Decode(sample.Replace("v1.10.0",invalid.Replace("\n","\\n")))==null,"reject "+invalid);
+            foreach (string field in new[]{"draft","prerelease"})
+                Check(Releases.Decode(sample.Replace(field+"\":false",field+"\":true"))==null,"stable only "+field);
+            Check(Releases.Decode(sample.Replace("uploaded","empty"))==null,"unfinished upload");
+            Check(Releases.Decode(sample.Replace("Softbeam.exe","thirdparty.exe"))==null,"only our executable");
+            Check(Releases.Url(next)=="https://github.com/jabrailkhalil/Softbeam/releases/download/v1.10.0/Softbeam.exe","fixed origin");
+            prefs.Skipped="v1.10.0";
+            Check(!Releases.Show(next,prefs,false) && Releases.Show(next,prefs,true),"manual overrides skip");
+            Check(Releases.Show(new Version("1.10.1"),prefs,false),"unskip newer");
+            prefs.Reminders=false;
+            Check(!Releases.Show(new Version("2.0.0"),prefs,false) && Releases.Show(next,prefs,true),"manual only");
+            if (Environment.GetEnvironmentVariable("SOFTBEAM_CHECK_LIVE")=="1") {
+                var latest=Releases.Latest().GetAwaiter().GetResult();
+                Check(latest!=null,"real GitHub response");
+                Console.WriteLine("GitHub latest: "+latest);
+            }
+        }
+
+        static void Pointer()
+        {
+            var settings=new Settings { Level=100,Width=24,Softness=0,Radius=100 };
+            foreach (Shape mode in Enum.GetValues(typeof(Shape)))
+            {
+                var surface=new LightSurface { State=settings,Mode=mode };
+                surface.Measure(new Size(640,360));
+                surface.Arrange(new Rect(0,0,640,360));
+                int x=mode==Shape.Sides ? 10:320;
+                int y=mode==Shape.Sides ? 180:10;
+                surface.Pointer(new Point(x,y));
+                foreach (double scale in new[]{1.0,1.25,1.5,2.0}) {
+                    var image=Render(surface,640,360,scale);
+                    Func<int,int> pick=offset=>Alpha(image,(int)((x+(mode==Shape.Sides ? 0:offset))*scale),
+                        (int)((y+(mode==Shape.Sides ? offset:0))*scale));
+                    Check(pick(0)==0 && pick(61)==0,"clear core "+mode+scale);
+                    Check(pick(80)>50 && pick(80)<200 && pick(101)==255,"soft edge "+mode+scale);
+                    if (mode==Shape.Frame && scale==1) Write(image,"pointer");
+                }
+                surface.Pointer(new Point(1,1));
+                Check(Alpha(Render(surface,640,360,1),0,0)==0,"visible corner");
+                surface.Pointer(null);
+                Check(Alpha(Render(surface,640,360,1),x,y)==255,"restore light");
+                settings.Follow=false;
+                surface.Pointer(new Point(x,y));
+                Check(surface.OpacityMask==null,"disabled");
+                settings.Follow=true;
+            }
+        }
+
         static void NativeLayers()
         {
             foreach (var screen in Settings.Monitors())
@@ -123,9 +192,24 @@ namespace Softbeam
                         " logical "+layer.ActualWidth+"x"+layer.ActualHeight);
                     Check(bounds.Left==area.Left && bounds.Top==area.Top && bounds.Right==area.Right && bounds.Bottom==area.Bottom,"physical monitor bounds");
                     Check(Math.Abs(layer.ActualWidth*Native.GetDpiForWindow(layer.Handle)/96-area.Width)<2,"WPF surface width");
+                    layer.Position(screen.WorkingArea);
+                    Idle();
+                    Native.GetWindowRect(layer.Handle,out bounds);
+                    var work=screen.WorkingArea;
+                    Console.WriteLine("Work area "+work);
+                    Check(bounds.Left==work.Left && bounds.Top==work.Top && bounds.Right==work.Right && bounds.Bottom==work.Bottom,"taskbar clear");
                     layer.Position(new System.Drawing.Rectangle(area.Left+5,area.Top+5,260,150));
                     layer.Update(new Settings { Level=1, Exclude=true },Shape.Frame);
                     Idle();
+                    layer.Follow(new System.Drawing.Point(area.Left+30,area.Top+10));
+                    var brush=((LightSurface)layer.Content).OpacityMask as RadialGradientBrush;
+                    Check(brush!=null && Math.Abs(brush.Center.X*Native.Scale(screen)-25)<1,"cursor from physical coordinates");
+                    Idle();
+                    Check(WindowFromPoint(new System.Drawing.Point(area.Left+30,area.Top+10))!=layer.Handle,"through clear area");
+                    layer.Follow(new System.Drawing.Point(area.Left-500,area.Top));
+                    Check(((LightSurface)layer.Content).OpacityMask==null,"monitor exit");
+                    Idle();
+                    Check(WindowFromPoint(new System.Drawing.Point(area.Left+30,area.Top+10))!=layer.Handle,"through light strip");
                     Console.WriteLine("Capture exclusion accepted: "+layer.ExclusionActive);
                     layer.Update(new Settings { Level=1, Exclude=false },Shape.Frame);
                     Check(!layer.ExclusionActive,"capture enabled again");
@@ -142,6 +226,8 @@ namespace Softbeam
                 var app=Program.Init();
                 app.ShutdownMode=ShutdownMode.OnExplicitShutdown;
                 Profile();
+                Updates();
+                Pointer();
                 Pixels();
                 NativeLayers();
                 var desk=new Desk(new Settings { English=false }) { ShowActivated=false };
@@ -199,7 +285,42 @@ namespace Softbeam
                 s.SetLight(100,8500,36,100); Paint(); Snapshot("maximum",1.5);
                 s.SetLight(92,5600,16,35); Paint();
                 options=true; Build(); Snapshot("settings-ru",1.5);
+                var radius=root.Children.OfType<Dial>().Single();
+                radius.Bar.Value=145;
+                Checks.Check(s.Radius==145,"set radius with slider");
+                radius.Bar.Value=110;
+                var toggle=root.Children.OfType<Button>().Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="Просвет вокруг курсора");
+                toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Checks.Check(!s.Follow && !root.Children.OfType<Dial>().Single().IsEnabled,"turn pointer opening off");
+                Snapshot("pointer-off",1.25);
+                s.Follow=true;
+                var original=s.Copy();
+                s.Display=screens.Length>1 ? Settings.All:screens[0].DeviceName;
+                s.SetLight(1,5600,5,50);
+                SetActive(true);
+                Checks.Idle();
+                Checks.Check(pointerTimer.IsEnabled && layers.Count==screens.Length,"start cursor timer");
+                foreach (var scr in screens) Checks.Check(layers[scr.DeviceName].Area==scr.WorkingArea,"use work area");
+                var taskbar=root.Children.OfType<Button>().Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="Не закрывать панель задач");
+                taskbar.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Checks.Idle();
+                foreach (var scr in screens) Checks.Check(layers[scr.DeviceName].Area==scr.Bounds,"opt into full display");
+                SetActive(false);
+                Checks.Check(!pointerTimer.IsEnabled && layers.Count==0,"stop cursor timer");
+                s.ClearTaskbar=true;
+                s.Display=original.Display;
+                s.SetLight(original.Level,original.Kelvin,original.Width,original.Softness);
+                section=1; Build(); Snapshot("keys-ru",1.25);
+                section=2; Build(); Snapshot("update-idle",1);
+                available=new Version("1.10.0"); Build(); Snapshot("updates-ru",1.5);
+                Later(true);
+                Checks.Check(s.Skipped=="v1.10.0" && available==null && s.NextCheck>DateTime.UtcNow.AddHours(23),"skip action");
                 s.English=true;
+                available=new Version("1.10.0"); Build(); Snapshot("updates-en",1.25);
+                options=false; Build(); Snapshot("badge",1.0);
+                options=true; Later(false);
+                Checks.Check(s.Skipped=="" && s.NextCheck>DateTime.UtcNow.AddHours(23),"later action");
+                section=0;
                 Build(); Snapshot("settings",1.5);
                 options=false; Build(); Snapshot("panel",2);
                 var previous=s.Copy();

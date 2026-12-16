@@ -1,13 +1,17 @@
 <p align="center">
-  <img src="docs/cover.png" width="100%" alt="Softbeam — turn your screen into a key light for video calls, lessons and recordings on Windows">
+  <img src="docs/cover.png" width="100%" alt="Softbeam — turn your screen into a key light for video calls, lessons and recordings on Windows and macOS">
 </p>
 
 <p align="center">
   <a href="https://github.com/jabrailkhalil/Softbeam/releases/latest/download/Softbeam.exe"><img src="docs/download.png" alt="Download Softbeam for Windows" width="264"></a>
+  &nbsp;
+  <a href="https://github.com/jabrailkhalil/Softbeam/releases/latest/download/Softbeam-macOS.zip"><img src="docs/download-mac.png" alt="Download Softbeam for macOS" width="264"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/jabrailkhalil/Softbeam/releases/latest">Release notes &amp; ZIP</a>
+  <a href="https://clickn.dev/en/softbeam/">Interactive preview</a>
+  &nbsp; · &nbsp;
+  <a href="https://github.com/jabrailkhalil/Softbeam/releases/latest">Release notes</a>
   &nbsp; · &nbsp;
   <a href="https://github.com/jabrailkhalil/Softbeam/releases/latest/download/SHA256SUMS.txt">SHA-256</a>
   &nbsp; · &nbsp;
@@ -18,13 +22,15 @@
 
 You open a dark editor to teach a class and your face disappears into shadow. **Softbeam keeps a steady patch of light facing you**, even when the windows underneath change. Use a strip around your work or turn a spare display into a full-size light.
 
-The light lets clicks pass through. Your webcam stays in your calling app. Softbeam runs offline in a single Windows executable and never opens the camera or microphone.
+Move your pointer to an edge and the light fades around it. Click through to the window underneath. The taskbar, Dock and Mac menu bar stay clear by default. Change the radius or extend the light to the edges in **Settings → General**.
+
+The light works offline. Softbeam never opens your camera or microphone. The optional update check contacts GitHub.
 
 ## Set up your first call
 
 <img align="right" src="docs/panel.png" width="298" alt="Softbeam window with display selection, light shapes and four sliders">
 
-**1. Pick a screen.** Download [Softbeam.exe](https://github.com/jabrailkhalil/Softbeam/releases/latest/download/Softbeam.exe) and run it. The light starts off. Screen 1 is your main display.
+**1. Pick a screen.** On Windows run [Softbeam.exe](https://github.com/jabrailkhalil/Softbeam/releases/latest/download/Softbeam.exe). On Mac unzip [Softbeam-macOS.zip](https://github.com/jabrailkhalil/Softbeam/releases/latest/download/Softbeam-macOS.zip) and drag the app to Applications. The light starts off. Screen 1 is your main display.
 
 **2. Watch your camera preview.** Start with **Frame** and press **Turn on**. Switch to **Top** if you need the left and right edges for tools.
 
@@ -32,7 +38,7 @@ The light lets clicks pass through. Your webcam stays in your calling app. Softb
 
 **4. Check the colour.** Try 5600 K for a slightly warm light or 6500 K for your screen's white. The 2500–8500 K scale is approximate. Use the camera preview to judge skin tones.
 
-**5. Hide the controls.** Press the minus button to send Softbeam to the tray. Your settings are saved for next time.
+**5. Hide the controls.** Minimize the panel and keep working. Bring it back from the Windows tray or the Mac menu bar. Your settings are saved for next time.
 
 <br clear="all">
 
@@ -50,7 +56,11 @@ The light lets clicks pass through. Your webcam stays in your calling app. Softb
 
 **Need more light?** Use **Max light** for 100% brightness, pure white, a 24% strip and a short fade. **Restore** brings your previous values back. For an even larger surface, widen the strip up to 36% of the screen's shorter side. The panel's physical brightness and your distance from it set the limit.
 
-**Sharing a lesson?** Softbeam asks Windows to exclude the light from compatible captures. The control panel remains visible, so hide it in the tray. Check the actual sharing preview before going live. Some capture methods still show the light.
+**Sharing a lesson?** Minimize the panel and check your sharing preview. Softbeam asks Windows to exclude the light from compatible captures. On Mac share just the window you need, since a full desktop capture may include the light.
+
+## Updates on your terms
+
+Open **Settings → Updates** to check GitHub for the latest stable release. Optional reminders are on by default and check once a day while Softbeam is running. Choose **Download from GitHub**, **Remind me tomorrow** or **Skip this version**. A manual check includes skipped releases. Softbeam never downloads or installs a new build on its own. Quit the app before replacing the old copy.
 
 ## Keep your hands on the keyboard
 
@@ -61,7 +71,16 @@ The light lets clicks pass through. Your webcam stays in your calling app. Softb
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>PgUp</kbd> / <kbd>PgDn</kbd> | Adjust brightness in steps of five percentage points |
 | <kbd>Esc</kbd> in the main panel | Turn off the light, then hide the panel on a second press |
 
-Left-click the tray icon to show the panel. Right-click it to toggle the light. **×** turns the light off and quits. Settings offers English and Russian, a global shortcut switch and a list of shortcut conflicts.
+On Windows, left-click the tray icon to show the panel or right-click it to toggle the light. On macOS use the sun in the menu bar, **⌃ ⌥ L** for light, **⌃ ⌥ K** for controls and **⌃ ⌥ ↑ / ↓** for brightness. **×** turns the light off and quits. Settings offers English and Russian, a global shortcut switch and a list of shortcut conflicts.
+
+<details>
+<summary><strong>macOS requirements and build</strong></summary>
+
+- macOS 12 or later on Apple Silicon or Intel. One universal app supports both.
+- The app has an ad hoc signature and has not been notarized by Apple. Gatekeeper may block the first launch. Compare `shasum -a 256 Softbeam-macOS.zip` with the [release checksums](https://github.com/jabrailkhalil/Softbeam/releases/latest/download/SHA256SUMS.txt).
+- To build with Xcode on a Mac, run `bash macos/build.sh --test`. It compiles both architectures, checks the signature, launches the unpacked app and saves views in `obj`. The archive is in `dist`. The test briefly switches a light on at 1%.
+
+</details>
 
 <details>
 <summary><strong>Control Softbeam from a macro key or a script</strong></summary>

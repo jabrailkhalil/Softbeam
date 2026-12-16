@@ -92,10 +92,15 @@ namespace Softbeam
             RenderOptions.SetBitmapScalingMode(logo,BitmapScalingMode.HighQuality);
             UI.At(root,UI.Label("Softbeam",21,UI.Text,true),66,16,190,34).IsHitTestVisible=false;
             IconButton(313,options ? "M20,12 H4 M11,5 L4,12 L11,19" : UI.SettingsIcon,
-                options ? T("Назад","Back"):T("Настройки","Settings"),delegate { options=!options; Build(); });
+                options ? T("Назад","Back"):T("Настройки","Settings"),delegate { options=!options; section=0; Build(); });
             IconButton(355,"M5,12 H19",T("Свернуть в трей","Hide in the system tray"),ToTray);
             IconButton(397,"M5,5 L19,19 M19,5 L5,19",T("Выключить свет и выйти","Turn off the light and quit"),Close);
             if (options) { BuildOptions(); return; }
+            updateBadge=UI.At(root,UI.Action(T("Обновление","Update"),T("Доступна новая версия Softbeam","A new version is available"),
+                OpenUpdates),184,15,125,34);
+            updateBadge.Foreground=UI.B(UI.Amber);
+            updateBadge.Background=UI.B("#3B3027");
+            RefreshNotice();
             preview=UI.At(root,new Preview { State=s,IsHitTestVisible=false },23,65,414,140);
             dot=UI.At(root,UI.Box("#BBBBBE",5),44,98,8,8);
             status=UI.At(root,UI.Label("",15,UI.Text,true),61,90,150,25);
@@ -132,7 +137,7 @@ namespace Softbeam
 
             UI.At(root,UI.Box("#303037",0),24,638,412,1);
             hotkey=UI.At(root,UI.Action(T("Горячие клавиши","Shortcuts"),T("Открыть настройки горячих клавиш",
-                "Open keyboard shortcut settings"),delegate { options=true; Build(); }),14,649,189,37);
+                "Open keyboard shortcut settings"),delegate { options=true; section=1; Build(); }),14,649,189,37);
             var reset=UI.At(root,UI.Action(T("Сбросить","Reset"),T("Вернуть начальную форму, яркость, оттенок и ширину.",
                 "Restore the original light shape and values."),delegate {
                     var defaults=new Settings();

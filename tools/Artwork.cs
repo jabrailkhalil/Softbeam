@@ -85,7 +85,7 @@ namespace Softbeam
             var images=BitmapDecoder.Create(new Uri(Path.GetFullPath("obj/Softbeam.ico")),BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad);
             var logo=images.Frames[images.Frames.Count-1];
             dc.DrawImage(logo,new Rect(68,77,64,64));
-            Text(dc,"W I N D O W S     /     1 0   +   1 1",154,99,16,"Segoe UI Semibold","#FFE0B5",false);
+            Text(dc,"W I N D O W S     /     m a c O S",154,99,16,"Segoe UI Semibold","#FFE0B5",false);
             Text(dc,"Softbeam",64,139,92,"Segoe UI Bold","#FFF9ED",false);
             Text(dc,"Turn your screen into a key light.",70,264,31,"Segoe UI Semibold","#F4E9E6",false);
             Text(dc,"For video calls, lessons and recordings.",71,318,23,"Segoe UI","#BEB7CB",false);
@@ -115,12 +115,12 @@ namespace Softbeam
             dc.Pop();
         }
 
-        static void Download(DrawingContext dc)
+        static void Download(DrawingContext dc,string label)
         {
             Rect(dc,Fade("#FFD788","#FFA665",15),0,0,286,54,14);
             dc.DrawGeometry(null,new Pen(Ink("#302018"),2.4){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round,
                 LineJoin=PenLineJoin.Round},Geometry.Parse("M30,15 V30 M23,24 L30,31 L37,24 M20,32 V38 H40 V32"));
-            Text(dc,"Download for Windows",52,13,19,"Segoe UI Bold","#2D2017",false);
+            Text(dc,label,167,13,19,"Segoe UI Bold","#2D2017",true);
         }
 
         static void Render(string name,int w,int h,Action<DrawingContext> draw)
@@ -139,7 +139,8 @@ namespace Softbeam
             Directory.CreateDirectory("docs");
             Render("cover",1240,420,Hero);
             Render("shapes",1240,246,Modes);
-            Render("download",286,54,Download);
+            Render("download",286,54,dc=>Download(dc,"Download Windows"));
+            Render("download-mac",286,54,dc=>Download(dc,"Download macOS"));
         }
     }
 }

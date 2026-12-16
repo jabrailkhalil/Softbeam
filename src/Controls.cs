@@ -97,7 +97,8 @@ namespace Softbeam
             "M7.5,12 A4.5,4.5 0 1 0 16.5,12 A4.5,4.5 0 1 0 7.5,12 M12,1 V3.5 M12,20.5 V23 M1,12 H3.5 M20.5,12 H23 M4,4 L6,6 M18,18 L20,20 M4,20 L6,18 M18,6 L20,4",
             "M9,14 V5 A3,3 0 0 1 15,5 V14 A5,5 0 1 1 9,14 Z M12,9 V18 M18.5,5 H21 M18.5,9 H20",
             "M2,4 V20 M22,4 V20 M5,12 H19 M9,8 L5,12 L9,16 M15,8 L19,12 L15,16",
-            "M12,2 C10,6 5,11 5,15 A7,7 0 0 0 19,15 C19,11 14,6 12,2 Z M8.5,15 Q8.5,18.5 12,18.5"
+            "M12,2 C10,6 5,11 5,15 A7,7 0 0 0 19,15 C19,11 14,6 12,2 Z M8.5,15 Q8.5,18.5 12,18.5",
+            "M3,3 L9,20 L12,13 L19,10 Z M12,13 L20,21"
         };
     }
 
@@ -127,7 +128,7 @@ namespace Softbeam
         {
             IsEnabled=enabled;
             Bar.Value=value;
-            number.Text=enabled ? value+(index==1 ? " K":" %"):"—";
+            number.Text=enabled ? value+(index==1 ? " K":index==4 ? " px":" %"):"—";
             number.Foreground=UI.B(enabled ? UI.Text:UI.Sub);
             var brush=new LinearGradientBrush { StartPoint=new Point(0,0), EndPoint=new Point(1,0) };
             if (index==1)
