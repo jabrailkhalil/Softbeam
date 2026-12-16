@@ -2,14 +2,19 @@ import AppKit
 import SwiftUI
 import Carbon.HIToolbox
 
-struct Preferences: Codable {
+struct Profile: Codable, Equatable {
     var light = Light()
     var previous: Light?
     var mode: Beam = .frame
-    var display = ""
     var clearDock = true
     var follow = true
     var radius = 110
+}
+
+struct Preferences: Codable {
+    var display = ""
+    var edit = "*"
+    var profiles = [String:Profile]()
     var russian = Locale.preferredLanguages.first?.hasPrefix("ru") ?? false
     var reminders = true
     var nextCheck = Date.distantPast
@@ -25,13 +30,28 @@ struct Preferences: Codable {
         if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: Self.key) }
     }
     mutating func validate(_ ids: [String]) {
-        if ids.count < 2 { if mode == .softbox { mode = .frame }; display = ids.first ?? "" }
+        if ids.count < 2 { display = ids.first ?? "" }
         else if display != "*" && !ids.contains(display) { display = ids[0] }
-        radius = min(200, max(50, radius))
+        if edit != "*" && !ids.contains(edit) { edit = "*" }
+        if let first = ids.first, profiles[first]?.mode == .softbox {
+            profiles[first]?.mode = .frame
+        }
+    }
+    func profile(_ id: String) -> Profile { profiles[id] ?? Profile() }
+    var target: String { display == "*" ? edit : display }
+    func targets(_ ids:[String]) -> [String] { target == "*" ? ids : [target] }
+    mutating func change(_ ids: [String], _ action: (inout Profile) -> Void) {
+        for id in targets(ids) {
+            var value = profile(id)
+            action(&value)
+            if id == ids.first && value.mode == .softbox { value.mode = .frame }
+            profiles[id] = value
+        }
     }
     func shape(on id: String, primary: Bool) -> Beam? {
         guard display == "*" || display == id else { return nil }
-        return mode == .softbox && display == "*" && primary ? .frame : mode
+        let mode = profile(id).mode
+        return mode == .softbox && primary ? .frame : mode
     }
 }
 
@@ -53,7 +73,23 @@ final class Studio: NSObject, ObservableObject, NSApplicationDelegate, NSWindowD
     @Published var checked = false
     @Published var problem = false
     @Published var update: Release? { didSet { if running { configureMenu() } } }
-    @Published var screens = NSScreen.screens
+    private var screens = NSScreen.screens
+    @Published var outputs = NSScreen.screens.map { (id: $0.beamID, name: $0.localizedName) }
+    var ids: [String] { outputs.map { $0.id } }
+    var profiles: [Profile] { prefs.targets(ids).map { prefs.profile($0) } }
+    var current: Profile { profiles.first ?? Profile() }
+    var allMax: Bool { profiles.allSatisfy { $0.light == .maximum } }
+    var selection: Beam? {
+        let list = profiles.map { $0.mode }
+        if list.count > 1 && list.first == .frame && list.dropFirst().allSatisfy({ $0 == .softbox }) { return .softbox }
+        return list.allSatisfy({ $0 == list.first }) ? list.first : nil
+    }
+    func different<T:Equatable>(_ key: KeyPath<Profile,T>) -> Bool {
+        profiles.dropFirst().contains { $0[keyPath:key] != current[keyPath:key] }
+    }
+    func bind<T>(_ key: WritableKeyPath<Profile,T>) -> Binding<T> {
+        Binding(get: { self.current[keyPath:key] }, set: { v in self.prefs.change(self.ids) { $0[keyPath:key] = v } })
+    }
     @Published var keyOK = [Bool](repeating: false, count: 4)
     var testing = false
     private var running = false
@@ -104,6 +140,7 @@ final class Studio: NSObject, ObservableObject, NSApplicationDelegate, NSWindowD
         let next = NSScreen.screens
         if next.map(\.beamID) != screens.map(\.beamID) && active { toggle() }
         screens = next
+        outputs = next.map { (id: $0.beamID, name: $0.localizedName) }
         prefs.validate(next.map(\.beamID))
         fit()
     }
@@ -172,22 +209,23 @@ final class Studio: NSObject, ObservableObject, NSApplicationDelegate, NSWindowD
     }
     func setMode(_ mode: Beam) {
         var p = prefs
-        p.mode = mode
-        if mode == .softbox && p.display == screens.first?.beamID && screens.count > 1 { p.display = screens[1].beamID }
+        if mode == .softbox && p.display == ids.first && ids.count > 1 { p.display = ids[1] }
+        p.change(ids) { $0.mode = mode }
         prefs = p
     }
     func boost() {
-        var p = prefs
-        if p.light == .maximum { p.light = p.previous ?? Light(); p.previous = nil }
-        else { p.previous = p.light; p.light = .maximum }
-        prefs = p
+        let restore = allMax
+        prefs.change(ids) { p in
+            if restore { p.light = p.previous ?? Light(); p.previous = nil }
+            else if p.light != .maximum { p.previous = p.light; p.light = .maximum }
+        }
     }
     private func refresh() {
         let selected = active ? screens.filter { prefs.display == "*" || prefs.display == $0.beamID } : []
         for key in Array(layers.keys) where !selected.contains(where: { $0.beamID == key }) {
             layers.removeValue(forKey: key)?.orderOut(nil)
         }
-        if active && prefs.mode == .softbox, let here = panel.screen,
+        if active, let here = panel.screen,
            prefs.shape(on: here.beamID, primary: here == screens.first) == .softbox,
            let safe = screens.first(where: { prefs.shape(on: $0.beamID, primary: $0 == screens.first) != .softbox }) {
             panel.setFrameOrigin(NSPoint(x: safe.visibleFrame.midX-panel.frame.width/2,
@@ -195,25 +233,26 @@ final class Studio: NSObject, ObservableObject, NSApplicationDelegate, NSWindowD
         }
         for screen in selected {
             let id = screen.beamID
-            let area = prefs.clearDock ? screen.visibleFrame : screen.frame
+            let profile = prefs.profile(id)
+            let area = profile.clearDock ? screen.visibleFrame : screen.frame
             let layer = layers[id] ?? LightLayer(area: area)
             layers[id] = layer
             if layer.frame != area { layer.setFrame(area, display: true) }
-            layer.beam.light = prefs.light
+            layer.beam.light = profile.light
             layer.beam.mode = prefs.shape(on: id, primary: screen == screens.first) ?? .frame
-            layer.beam.radius = CGFloat(prefs.radius)
+            layer.beam.radius = CGFloat(profile.radius)
             layer.beam.needsDisplay = true
-            layer.follow(prefs.follow ? NSEvent.mouseLocation : nil)
+            layer.follow(profile.follow ? NSEvent.mouseLocation : nil)
             if !layer.isVisible { layer.orderFrontRegardless() }
         }
-        if !active || !prefs.follow {
+        if !active || !selected.contains(where: { prefs.profile($0.beamID).follow }) {
             pointerTimer?.invalidate()
             pointerTimer = nil
         } else if pointerTimer == nil {
             let timer = Timer(timeInterval: 1/45.0, repeats: true) { [weak self] _ in
                 guard let self = self else { return }
                 let point = NSEvent.mouseLocation
-                for layer in self.layers.values { layer.follow(point) }
+                for (id,layer) in self.layers where self.prefs.profile(id).follow { layer.follow(point) }
             }
             RunLoop.main.add(timer, forMode: .common)
             pointerTimer = timer
@@ -254,7 +293,7 @@ final class Studio: NSObject, ObservableObject, NSApplicationDelegate, NSWindowD
         if index == 0 { toggle() }
         if index == 1 { show() }
         if index == 2 || index == 3 {
-            prefs.light.brightness = min(100, max(1, prefs.light.brightness + (index == 2 ? 5 : -5)))
+            prefs.change(ids) { $0.light.brightness = min(100, max(1, $0.light.brightness + (index == 2 ? 5 : -5))) }
         }
     }
 }

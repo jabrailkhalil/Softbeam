@@ -93,7 +93,11 @@ final class BeamView: NSView {
 extension NSScreen {
     var beamID: String {
         let key = NSDeviceDescriptionKey("NSScreenNumber")
-        return (deviceDescription[key] as? NSNumber)?.stringValue ?? localizedName
+        guard let id = (deviceDescription[key] as? NSNumber)?.uint32Value else { return localizedName }
+        if let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() {
+            return CFUUIDCreateString(nil,uuid) as String
+        }
+        return String(id)
     }
 }
 

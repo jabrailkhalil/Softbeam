@@ -93,8 +93,22 @@ struct PanelView: View {
         }
     }
 
+    private var editRow: some View {
+        HStack(spacing:10) {
+            Text(tr("Настроить","Adjust")).font(.system(size:13,weight:.medium))
+            Picker(tr("Настроить","Adjust"),selection:$s.prefs.edit) {
+                Text(tr("Вместе","Together")).tag("*")
+                ForEach(s.outputs.indices,id:\.self) { i in
+                    Text("№ \(i+1)").tag(s.outputs[i].id).help(s.outputs[i].name)
+                }
+            }.pickerStyle(.segmented).labelsHidden().frame(maxWidth:275)
+        }.frame(maxWidth:.infinity,alignment:.trailing)
+        .help(tr("Выбери экран для настройки. Свет на остальных останется включённым.",
+                 "Choose which display to edit while all displays stay lit."))
+    }
+
     private var lighting: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: s.prefs.display == "*" ? 10 : 16) {
             HStack {
                 VStack(alignment:.leading,spacing:15) {
                     HStack(spacing:8) {
@@ -107,24 +121,36 @@ struct PanelView: View {
                     }.buttonStyle(Pill(primary: !s.active))
                 }
                 Spacer()
-                ScreenPreview(light:s.prefs.light, mode:s.prefs.mode)
+                if s.prefs.display == "*" && s.outputs.count > 1 {
+                    let other = max(1,s.ids.firstIndex(of:s.prefs.edit) ?? 1)
+                    ZStack {
+                        ForEach([other,0],id:\.self) { i in
+                            let id = s.outputs[i].id
+                            let p = s.prefs.profile(id)
+                            ScreenPreview(light:p.light, mode:p.mode)
+                                .overlay(RoundedRectangle(cornerRadius:9).stroke(s.prefs.edit == id ? amber : Color.clear,lineWidth:3))
+                                .scaleEffect(0.69).offset(x:i == 0 ? -46:46,y:i == 0 ? 9:-9)
+                        }
+                    }.frame(width:203)
+                } else { ScreenPreview(light:s.current.light, mode:s.current.mode) }
             }
             .padding(.horizontal,23).frame(height:127)
-            .background(LinearGradient(colors:[Color.white.opacity(0.07),Color(s.prefs.light.color).opacity(0.26)],
+            .background(LinearGradient(colors:[Color.white.opacity(0.07),Color(s.current.light.color).opacity(0.26)],
                 startPoint:.leading,endPoint:.trailing)).cornerRadius(17)
             Picker(tr("Экран","Display"),selection:$s.prefs.display) {
-                ForEach(s.screens.indices,id:\.self) { i in
-                    Text(tr("Экран ","Screen ") + "\(i+1)").tag(s.screens[i].beamID)
-                        .help(s.screens[i].localizedName)
+                ForEach(s.outputs.indices,id:\.self) { i in
+                    Text((s.outputs.count > 3 ? "№ " : tr("Экран ","Screen ")) + "\(i+1)").tag(s.outputs[i].id)
+                        .help(s.outputs[i].name)
                 }
-                if s.screens.count > 1 { Text(tr("Все","All")).tag("*") }
+                if s.outputs.count > 1 { Text(s.outputs.count == 2 ? tr("Оба экрана","Both") : tr("Все","All")).tag("*") }
             }.pickerStyle(.segmented).labelsHidden().controlSize(.large)
+            if s.prefs.display == "*" { editRow }
             HStack {
                 Text(tr("Форма света","Light shape")).font(.headline)
                 Spacer()
                 Button(action:s.boost) {
-                    Label(s.prefs.light == .maximum ? tr("Вернуть","Restore") : tr("Максимум","Max light"),
-                          systemImage:s.prefs.light == .maximum ? "arrow.uturn.backward" : "bolt")
+                    Label(s.allMax ? tr("Вернуть","Restore") : tr("Максимум","Max light"),
+                          systemImage:s.allMax ? "arrow.uturn.backward" : "bolt")
                 }.buttonStyle(Pill(selected:true))
             }
             HStack(spacing:9) {
@@ -139,19 +165,17 @@ struct PanelView: View {
                 }
                 Spacer()
                 Button {
-                    s.prefs.light = Light()
-                    s.prefs.previous = nil
-                    s.setMode(.frame)
+                    s.prefs.change(s.ids) { $0.light = Light(); $0.previous = nil; $0.mode = .frame }
                 } label: { Label(tr("Сбросить","Reset"),systemImage:"arrow.counterclockwise") }
             }.buttonStyle(.plain).foregroundColor(muted)
         }
     }
     private func modeButton(_ mode: Beam) -> some View {
-        let studio = s.prefs.display == "*"
+        let studio = s.prefs.target == "*"
         let titles = [tr("Рамка","Frame"),tr("Сверху","Top"),tr("По бокам","Sides"),
                       studio ? tr("Студия","Studio") : tr("Софтбокс","Softbox")]
-        let selected = s.prefs.mode == mode
-        let disabled = mode == .softbox && s.screens.count < 2
+        let selected = s.selection == mode
+        let disabled = mode == .softbox && (s.outputs.count < 2 || (s.prefs.display == "*" && s.prefs.edit == s.ids.first))
         return Button { s.setMode(mode) } label: {
             VStack(spacing:6) {
                 Image(systemName:["rectangle.inset.filled","rectangle.topthird.inset.filled",
@@ -162,22 +186,25 @@ struct PanelView: View {
                 .background(selected ? amber.opacity(0.12) : tile).cornerRadius(12)
                 .overlay(RoundedRectangle(cornerRadius:12).stroke(selected ? amber : Color.white.opacity(0.07)))
         }.buttonStyle(.plain).disabled(disabled).opacity(disabled ? 0.4 : 1)
-         .help(disabled ? tr("Подключи второй экран для софтбокса.","Connect a second display for Softbox.") : titles[mode.rawValue])
+         .help(disabled ? tr("Выбери дополнительный экран для софтбокса.","Select a secondary display for Softbox.") : titles[mode.rawValue])
     }
-    private func slider(_ label: String, _ icon: String, _ value: Binding<Int>, _ range: ClosedRange<Double>,
+    private func slider(_ label: String, _ icon: String, _ field: WritableKeyPath<Profile,Int>, _ range: ClosedRange<Double>,
                         step: Double = 1, suffix: String = "%") -> some View {
-        VStack(spacing:4) {
+        let value = s.bind(field)
+        let values = s.profiles.map { $0[keyPath:field] }
+        let summary = s.different(field) ? "\(values.min() ?? 0)–\(values.max() ?? 0)" : "\(value.wrappedValue)"
+        return VStack(spacing:4) {
             HStack {
                 Image(systemName:icon).frame(width:19).foregroundColor(muted)
                 Text(label).font(.system(size:14,weight:.medium))
                 Spacer()
-                Text("\(value.wrappedValue)" + suffix).monospacedDigit().foregroundColor(amber)
+                Text(summary + suffix).monospacedDigit().foregroundColor(amber)
             }
             Slider(value:Binding(get:{ Double(value.wrappedValue) },set:{ v in
                 let rounded = Int(range.lowerBound + ((v-range.lowerBound)/step).rounded()*step)
                 if rounded != value.wrappedValue { value.wrappedValue = rounded }
             }), in:range).accessibilityLabel(label)
-                .accessibilityValue("\(value.wrappedValue)" + suffix)
+                .accessibilityValue(summary + suffix)
                 .accessibilityAdjustableAction { direction in
                     let delta = direction == .increment ? step : -step
                     value.wrappedValue = Int(min(range.upperBound,max(range.lowerBound,Double(value.wrappedValue)+delta)))
@@ -185,13 +212,13 @@ struct PanelView: View {
         }
     }
     private var controls: some View {
-        let box = s.prefs.mode == .softbox && s.prefs.display != "*"
+        let box = s.current.mode == .softbox && s.prefs.target != "*"
         return VStack(spacing:13) {
-            slider(tr("Яркость","Brightness"),"sun.max",$s.prefs.light.brightness,1...100)
-            slider(tr("Температура","Temperature"),"thermometer",$s.prefs.light.kelvin,2500...8500,step:100,suffix:" K")
+            slider(tr("Яркость","Brightness"),"sun.max",\.light.brightness,1...100)
+            slider(tr("Температура","Temperature"),"thermometer",\.light.kelvin,2500...8500,step:100,suffix:" K")
             Group {
-                slider(tr("Ширина","Width"),"arrow.left.and.right",$s.prefs.light.width,2...36)
-                slider(tr("Мягкость","Softness"),"drop",$s.prefs.light.softness,0...100)
+                slider(tr("Ширина","Width"),"arrow.left.and.right",\.light.width,2...36)
+                slider(tr("Мягкость","Softness"),"drop",\.light.softness,0...100)
             }.disabled(box).opacity(box ? 0.45 : 1)
         }
     }
@@ -206,7 +233,7 @@ struct PanelView: View {
         }
     }
     private var preferences: some View {
-        VStack(alignment:.leading,spacing: 20) {
+        VStack(alignment:.leading,spacing: s.prefs.display == "*" ? 14 : 20) {
             Text(tr("Настройки","Settings")).font(.system(size:23,weight:.semibold))
             Picker("",selection:$s.tab) {
                 Text(tr("Общие","General")).tag(0)
@@ -221,14 +248,15 @@ struct PanelView: View {
                         Text("English").tag(false)
                     }.labelsHidden().pickerStyle(.segmented).frame(width:220)
                 }
-                option(tr("Оставлять Dock открытым","Keep the Dock clear"),
+                if s.prefs.display == "*" { editRow }
+                option(tr("Оставлять Dock открытым","Keep the Dock clear") + (s.different(\.clearDock) ? "  ±" : ""),
                     tr("Свет доходит только до Dock и строки меню. Отключи, чтобы продлить свет до края.",
-                       "Leave the Dock and menu bar outside the light. Turn off to extend to the screen edges."), $s.prefs.clearDock)
-                option(tr("Просвет вокруг курсора","Clear area around pointer"),
+                       "Leave the Dock and menu bar outside the light. Turn off to extend to the screen edges."), s.bind(\.clearDock))
+                option(tr("Просвет вокруг курсора","Clear area around pointer") + (s.different(\.follow) ? "  ±" : ""),
                     tr("Свет отступает от указателя, чтобы было видно, куда нажать.",
-                       "The light fades around the pointer so you can see what you’re clicking."),$s.prefs.follow)
-                slider(tr("Радиус","Radius"),"cursorarrow",$s.prefs.radius,50...200,step:5,suffix:" pt")
-                    .disabled(!s.prefs.follow).opacity(s.prefs.follow ? 1 : 0.45)
+                       "The light fades around the pointer so you can see what you’re clicking."),s.bind(\.follow))
+                slider(tr("Радиус","Radius"),"cursorarrow",\.radius,50...200,step:5,suffix:" pt")
+                    .disabled(!s.profiles.contains(where:{$0.follow})).opacity(s.profiles.contains(where:{$0.follow}) ? 1 : 0.45)
                 option(tr("Горячие клавиши","Global shortcuts"),
                     tr("Работают и со свёрнутой панелью.","Work even when Softbeam is minimized."),$s.prefs.shortcuts)
                 VStack(spacing:7) {
