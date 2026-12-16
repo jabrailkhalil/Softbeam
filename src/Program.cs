@@ -1,0 +1,94 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Runtime.Versioning;
+using System.Threading;
+using System.Windows;
+using System.Windows.Markup;
+
+[assembly: AssemblyTitle("Softbeam")]
+[assembly: AssemblyDescription("Monitor lighting for video calls")]
+[assembly: AssemblyProduct("Softbeam")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyInformationalVersion("1.0.0")]
+[assembly: TargetFramework(".NETFramework,Version=v4.8")]
+
+namespace Softbeam
+{
+    internal static class Program
+    {
+        const string Prefix=@"Local\Softbeam.1.";
+        static readonly string[] Verbs={"show","on","off","toggle","brighter","dimmer","quit"};
+
+        internal static Application Init()
+        {
+            AppContext.SetSwitch("Switch.System.Windows.DoNotScaleForDpiChanges",false);
+            var app=new Application { ShutdownMode=ShutdownMode.OnMainWindowClose };
+            using (var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Softbeam.Theme"))
+                app.Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Load(stream));
+            return app;
+        }
+
+        [STAThread]
+        public static int Main(string[] args)
+        {
+            string verb="show";
+            if (args.Length>0)
+            {
+                if (args.Length!=1 || !args[0].StartsWith("--",StringComparison.Ordinal)) return 2;
+                verb=args[0].Substring(2).ToLowerInvariant();
+                if (Array.IndexOf(Verbs,verb)<0) return 2;
+            }
+            bool first;
+            using (var instance=new Mutex(true,Prefix+"main",out first))
+            {
+                if (!first)
+                {
+                    for (int i=0;i<30;i++)
+                    {
+                        EventWaitHandle existing;
+                        if (EventWaitHandle.TryOpenExisting(Prefix+verb,out existing))
+                        {
+                            using (existing) existing.Set();
+                            return 0;
+                        }
+                        Thread.Sleep(50);
+                    }
+                    return 1;
+                }
+                if (verb=="quit" || verb=="off") return 0;
+                var signals=new List<EventWaitHandle>();
+                var listeners=new List<RegisteredWaitHandle>();
+                try
+                {
+                    var app=Init();
+                    var desk=new Desk(Settings.Read(Settings.FileName));
+                    app.MainWindow=desk;
+                    foreach (string command in Verbs)
+                    {
+                        var signal=new EventWaitHandle(false,EventResetMode.AutoReset,Prefix+command);
+                        signals.Add(signal);
+                        listeners.Add(ThreadPool.RegisterWaitForSingleObject(signal,delegate(object state,bool timeout) {
+                            if (!app.Dispatcher.HasShutdownStarted)
+                                app.Dispatcher.BeginInvoke(new Action(delegate { desk.Command((string)state); }));
+                        },command,Timeout.Infinite,false));
+                    }
+                    desk.ContentRendered += delegate { if (verb!="show") { string initial=verb; verb="show"; desk.Command(initial); } };
+                    return app.Run(desk);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(ex.GetBaseException().Message,"Softbeam",MessageBoxButton.OK,MessageBoxImage.Error);
+                    return 1;
+                }
+                finally
+                {
+                    foreach (var listener in listeners) listener.Unregister(null);
+                    foreach (var signal in signals) signal.Dispose();
+                    instance.ReleaseMutex();
+                }
+            }
+        }
+    }
+}

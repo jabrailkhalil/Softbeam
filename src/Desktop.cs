@@ -1,0 +1,262 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using Forms = System.Windows.Forms;
+using Screen = System.Windows.Forms.Screen;
+
+namespace Softbeam
+{
+    internal sealed partial class Desk
+    {
+        readonly Dictionary<string,Overlay> layers=new Dictionary<string,Overlay>();
+        readonly bool[] registered=new bool[4];
+        readonly DispatcherTimer saveTimer=new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(400) };
+        readonly DispatcherTimer refreshTimer=new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(350) };
+        Forms.NotifyIcon tray;
+        System.Drawing.Icon smallIcon;
+        IntPtr hwnd;
+        bool active,closing,captureFailed;
+        bool dirty,saveWarned;
+
+        void Attach()
+        {
+            saveTimer.Tick += delegate { Save(); };
+            refreshTimer.Tick += delegate { DisplaysChanged(); };
+            SourceInitialized += delegate {
+                hwnd=new WindowInteropHelper(this).Handle;
+                HwndSource.FromHwnd(hwnd).AddHook(Messages);
+                RegisterKeys();
+                Place(screens[0],true);
+                smallIcon=System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location);
+                tray=new Forms.NotifyIcon { Icon=smallIcon,Text="Softbeam",Visible=true };
+                tray.MouseClick += delegate(object sender,Forms.MouseEventArgs e) {
+                    if (e.Button==Forms.MouseButtons.Left) OpenPanel();
+                    if (e.Button==Forms.MouseButtons.Right) SetActive(!active);
+                };
+                UpdateTray();
+                Paint();
+            };
+            Closed += delegate {
+                closing=true;
+                refreshTimer.Stop();
+                StopAll();
+                Save();
+                ReleaseKeys();
+                if (tray!=null) { tray.Visible=false; tray.Dispose(); }
+                if (smallIcon!=null) smallIcon.Dispose();
+            };
+        }
+
+        void Save()
+        {
+            saveTimer.Stop();
+            if (!dirty) return;
+            dirty=!s.Write(Settings.FileName);
+            if (dirty && !saveWarned)
+            {
+                saveWarned=true;
+                Warn(T("Не удалось сохранить настройки.","Could not save your settings."));
+            }
+        }
+
+        void Warn(string message)
+        {
+            if (tray!=null && !closing) tray.ShowBalloonTip(4500,"Softbeam",message,Forms.ToolTipIcon.Warning);
+        }
+
+        void UpdateTray()
+        {
+            if (tray==null) return;
+            tray.Text=active ? T("Softbeam • Включён | ПКМ — выключить","Softbeam • On | Right-click to turn off"):
+                T("Softbeam • Выключен | ПКМ — включить","Softbeam • Off | Right-click to turn on");
+        }
+
+        void ReleaseKeys()
+        {
+            for (int i=0;i<registered.Length;++i)
+            {
+                if (registered[i]) Native.UnregisterHotKey(hwnd,400+i);
+                registered[i]=false;
+            }
+        }
+
+        void RegisterKeys()
+        {
+            ReleaseKeys();
+            if (!s.Keys || hwnd==IntPtr.Zero) return;
+            uint[] keys={0x4C,0x4B,0x21,0x22};
+            for (int i=0;i<keys.Length;i++)
+                registered[i]=Native.RegisterHotKey(hwnd,400+i,0x3u | (i<2 ? 0x4000u:0),keys[i]);
+        }
+
+        IntPtr Messages(IntPtr h,int message,IntPtr w,IntPtr l,ref bool handled)
+        {
+            if (closing) return IntPtr.Zero;
+            if (message==0x312)
+            {
+                handled=true;
+                switch ((int)w)
+                {
+                    case 400:SetActive(!active);break;
+                    case 401:OpenPanel();break;
+                    case 402:Adjust(5);break;
+                    case 403:Adjust(-5);break;
+                }
+            }
+            if (message==0x7E) // WM_DISPLAYCHANGE
+            {
+                // A former secondary may now be the only usable screen.
+                if (active) SetActive(false);
+                refreshTimer.Stop();
+                refreshTimer.Start();
+            }
+            if (message==0x2E0) // WM_DPICHANGED
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(KeepVisible));
+            if (message==0x218 && (int)w==4 && active) SetActive(false); // suspend
+            return IntPtr.Zero;
+        }
+
+        void DisplaysChanged()
+        {
+            refreshTimer.Stop();
+            if (closing) return;
+            screens=Settings.Monitors();
+            s.Validate(screens);
+            KeepVisible();
+            Build();
+            Changed();
+        }
+
+        internal void Adjust(int delta)
+        {
+            s.Level=Math.Min(100,Math.Max(1,s.Level+delta));
+            Changed();
+        }
+
+        void Place(Screen screen,bool centre)
+        {
+            var a=screen.WorkingArea;
+            double dpi=Native.Scale(screen);
+            double shrink=Math.Min(1,Math.Min((a.Width-16)/(W*dpi),(a.Height-16)/(H*dpi)));
+            int w=(int)Math.Round(W*dpi*shrink),h=(int)Math.Round(H*dpi*shrink);
+            Native.Bounds old;
+            Native.GetWindowRect(hwnd,out old);
+            int x=centre ? a.Left+(a.Width-w)/2:Math.Min(a.Right-w,Math.Max(a.Left,old.Left));
+            int y=centre ? a.Top+(a.Height-h)/2:Math.Min(a.Bottom-h,Math.Max(a.Top,old.Top));
+            Native.SetWindowPos(hwnd,Native.Topmost,x,y,w,h, Native.NoActivate);
+        }
+
+        void KeepVisible()
+        {
+            if (hwnd==IntPtr.Zero || closing) return;
+            var here=Screen.FromHandle(hwnd);
+            if (active && s.OnScreen(here.DeviceName,here.Primary)==Shape.Box)
+                Place(screens.First(x => s.OnScreen(x.DeviceName,x.Primary)!=Shape.Box),true);
+            else Place(here,false);
+        }
+
+        void FloatPanel()
+        {
+            if (!IsVisible || hwnd==IntPtr.Zero) return;
+            Native.SetWindowPos(hwnd,Native.Topmost,0,0,0,0,Native.NoActivate|Native.NoMove|Native.NoSize);
+        }
+
+        internal void OpenPanel()
+        {
+            if (closing) return;
+            if (!IsVisible) Show();
+            KeepVisible();
+            FloatPanel();
+            Activate();
+        }
+
+        void ToTray()
+        {
+            if (tray!=null) Hide();
+        }
+
+        void StopAll()
+        {
+            foreach (Overlay layer in layers.Values) layer.Close();
+            layers.Clear();
+            captureFailed=false;
+        }
+
+        void Illuminate()
+        {
+            bool raised=false;
+            bool failed=false;
+            foreach (Screen screen in screens)
+            {
+                string key=screen.DeviceName;
+                Shape? shape=s.OnScreen(key,screen.Primary);
+                Overlay layer;
+                if (!shape.HasValue)
+                {
+                    if (layers.TryGetValue(key,out layer)) { layer.Close(); layers.Remove(key); }
+                    continue;
+                }
+                if (!layers.TryGetValue(key,out layer))
+                {
+                    layer=new Overlay(screen.Bounds);
+                    layers.Add(key,layer);
+                    raised=true;
+                }
+                layer.Update(s,shape.Value);
+                if (s.Exclude && !layer.ExclusionActive) failed=true;
+            }
+            if (failed && !captureFailed)
+                Warn(T("Приложение записи может видеть свет. Проверь предпросмотр.",
+                       "The light may be visible in recordings. Check the capture preview."));
+            captureFailed=failed;
+            if (raised || s.Mode==Shape.Box)
+            {
+                KeepVisible();
+                FloatPanel();
+            }
+        }
+
+        internal void SetActive(bool enabled)
+        {
+            if (closing || enabled==active) return;
+            if (enabled)
+            {
+                screens=Settings.Monitors();
+                s.Validate(screens);
+            }
+            active=enabled;
+            if (enabled) Illuminate();
+            else StopAll();
+            UpdateTray();
+            Paint();
+        }
+
+        void Changed()
+        {
+            if (active) Illuminate();
+            Paint();
+            UpdateTray();
+            dirty=true;
+            saveTimer.Stop();
+            saveTimer.Start();
+        }
+
+        internal void Command(string verb)
+        {
+            if (closing) return;
+            switch (verb)
+            {
+                case "toggle": SetActive(!active); break;
+                case "on": SetActive(true); break;
+                case "off": SetActive(false); break;
+                case "brighter": Adjust(5); break;
+                case "dimmer": Adjust(-5); break;
+                case "quit": Close(); break;
+                default: OpenPanel(); break;
+            }
+        }
+    }
+}
