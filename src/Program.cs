@@ -9,9 +9,9 @@ using System.Windows.Markup;
 [assembly: AssemblyTitle("Softbeam")]
 [assembly: AssemblyDescription("Monitor lighting for video calls")]
 [assembly: AssemblyProduct("Softbeam")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
-[assembly: AssemblyInformationalVersion("1.1.0")]
+[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyFileVersion("1.1.1.0")]
+[assembly: AssemblyInformationalVersion("1.1.1")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace Softbeam
@@ -19,7 +19,12 @@ namespace Softbeam
     internal static class Program
     {
         const string Prefix=@"Local\Softbeam.1.";
-        static readonly string[] Verbs={"show","on","off","toggle","brighter","dimmer","quit"};
+        static readonly string[] Verbs={"show","tray","on","off","toggle","brighter","dimmer","quit"};
+
+        internal static bool StartHidden(string verb,bool manualTray)
+        {
+            return verb=="login-tray" || verb=="tray" || (verb=="" && manualTray);
+        }
 
         internal static Application Init()
         {
@@ -33,18 +38,21 @@ namespace Softbeam
         [STAThread]
         public static int Main(string[] args)
         {
-            string verb="show";
+            string verb="";
             if (args.Length>0)
             {
                 if (args.Length!=1 || !args[0].StartsWith("--",StringComparison.Ordinal)) return 2;
                 verb=args[0].Substring(2).ToLowerInvariant();
-                if (Array.IndexOf(Verbs,verb)<0) return 2;
+                if (Array.IndexOf(Verbs,verb)<0 && verb!="login-window" && verb!="login-tray") return 2;
             }
             bool first;
             using (var instance=new Mutex(true,Prefix+"main",out first))
             {
                 if (!first)
                 {
+                    // A late login shortcut must not disturb a session the user already opened.
+                    if (verb=="login-window" || verb=="login-tray") return 0;
+                    if (verb=="") verb="show";
                     for (int i=0;i<30;i++)
                     {
                         EventWaitHandle existing;
@@ -63,9 +71,9 @@ namespace Softbeam
                 try
                 {
                     var app=Init();
-                    var desk=new Desk(Settings.Read(Settings.FileName));
+                    var prefs=Settings.Read(Settings.FileName);
+                    var desk=new Desk(prefs);
                     app.MainWindow=desk;
-                    desk.Loaded += delegate { desk.StartUpdates(); };
                     foreach (string command in Verbs)
                     {
                         var signal=new EventWaitHandle(false,EventResetMode.AutoReset,Prefix+command);
@@ -75,7 +83,14 @@ namespace Softbeam
                                 app.Dispatcher.BeginInvoke(new Action(delegate { desk.Command((string)state); }));
                         },command,Timeout.Infinite,false));
                     }
-                    desk.ContentRendered += delegate { if (verb!="show") { string initial=verb; verb="show"; desk.Command(initial); } };
+                    if (StartHidden(verb,prefs.LaunchInTray))
+                    {
+                        desk.StartInTray();
+                        return app.Run();
+                    }
+                    desk.Loaded += delegate { desk.StartUpdates(); };
+                    if (verb!="" && verb!="show" && verb!="login-window")
+                        desk.ContentRendered += delegate { if (verb!="show") { string initial=verb; verb="show"; desk.Command(initial); } };
                     return app.Run(desk);
                 }
                 catch (Exception ex)

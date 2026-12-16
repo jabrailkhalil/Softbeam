@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/cover.png" width="100%" alt="Softbeam — turn your screen into a key light for video calls, lessons and recordings on Windows and macOS">
+  <a href="https://clickn.dev/en/softbeam/"><img src="docs/cover.png" width="100%" alt="Softbeam website — turn your screen into a key light for video calls, lessons and recordings on Windows and macOS"></a>
 </p>
 
 <p align="center">
@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://clickn.dev/en/softbeam/">Interactive preview</a>
+  <a href="https://clickn.dev/en/softbeam/"><strong>Website · clickn.dev/softbeam</strong></a>
   &nbsp; · &nbsp;
   <a href="https://github.com/jabrailkhalil/Softbeam/releases/latest">Release notes</a>
   &nbsp; · &nbsp;
@@ -38,7 +38,7 @@ The light works offline. Softbeam never opens your camera or microphone. The opt
 
 **4. Check the colour.** Try 5600 K for a slightly warm light or 6500 K for your screen's white. The 2500–8500 K scale is approximate. Use the camera preview to judge skin tones.
 
-**5. Hide the controls.** Minimize the panel and keep working. Bring it back from the Windows tray or the Mac menu bar. Your settings are saved for next time.
+**5. Hide the controls.** On Windows, press **−** to hide the panel in the tray without changing the light. On Mac, use the sun in the menu bar to bring the panel back.
 
 <br clear="all">
 
@@ -64,6 +64,18 @@ The light works offline. Softbeam never opens your camera or microphone. The opt
 
 Open **Settings → Updates** to check GitHub for the latest stable release. Optional reminders are on by default and check once a day while Softbeam is running. Choose **Download from GitHub**, **Remind me tomorrow** or **Skip this version**. A manual check includes skipped releases. Softbeam never downloads or installs a new build on its own. Quit the app before replacing the old copy.
 
+## Start quietly, open the panel when you need it
+
+Open **Settings → Startup**. For a quiet sign-in, choose **In tray** on Windows or **Menu bar** on Mac. Leave **Manual launch** on **Show panel** so opening Softbeam yourself brings up the controls. Both settings work independently. By default, automatic startup is off and the light starts off.
+
+On Windows, keep `Softbeam.exe` in a permanent folder. Enabling startup adds a shortcut to your account’s Startup folder. If you move the EXE, select the mode again. On Mac, install the app in Applications. Managing login items from Softbeam requires macOS 13 or later.
+
+## Closing the panel
+
+The first time you click **×**, choose **Hide in tray** (Windows), **Hide panel** (Mac) or **Quit**. Hiding keeps the light as it is. Quitting turns it off. Check **Remember my choice** to use the same action next time. Press **Esc** to cancel.
+
+To change your mind, open **Settings → General**. Enable **Ask when closing** to see the question again, or select the action you want. To quit directly, right-click the Windows tray icon or click the sun in the Mac menu bar and choose **Quit Softbeam**.
+
 ## Keep your hands on the keyboard
 
 | Shortcut | Action |
@@ -73,7 +85,7 @@ Open **Settings → Updates** to check GitHub for the latest stable release. Opt
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>PgUp</kbd> / <kbd>PgDn</kbd> | Adjust brightness in steps of five percentage points |
 | <kbd>Esc</kbd> in the main panel | Turn off the light, then hide the panel on a second press |
 
-On Windows, left-click the tray icon to show the panel or right-click it to toggle the light. On macOS use the sun in the menu bar, **⌃ ⌥ L** for light, **⌃ ⌥ K** for controls and **⌃ ⌥ ↑ / ↓** for brightness. **×** turns the light off and quits. Settings offers English and Russian, a global shortcut switch and a list of shortcut conflicts.
+On Windows, left-click the tray icon to show the panel, right-click for the menu or middle-click to toggle the light. On macOS use the sun in the menu bar, **⌃ ⌥ L** for light, **⌃ ⌥ K** for controls and **⌃ ⌥ ↑ / ↓** for brightness. Settings offers English and Russian, a global shortcut switch and a list of shortcut conflicts.
 
 <details>
 <summary><strong>macOS requirements and build</strong></summary>
@@ -87,7 +99,7 @@ On Windows, left-click the tray icon to show the panel or right-click it to togg
 <details>
 <summary><strong>Control Softbeam from a macro key or a script</strong></summary>
 
-Run these from the folder containing the EXE. Each command targets the existing instance in your Windows session.
+Run these from the folder containing the EXE. Use `--tray` to start quietly or hide a running panel, and `--show` to bring it back. Each command targets the existing instance in your Windows session.
 
 ```powershell
 .\Softbeam.exe --on
@@ -95,6 +107,7 @@ Run these from the folder containing the EXE. Each command targets the existing 
 .\Softbeam.exe --toggle
 .\Softbeam.exe --brighter
 .\Softbeam.exe --dimmer
+.\Softbeam.exe --tray
 .\Softbeam.exe --show
 .\Softbeam.exe --quit
 ```
@@ -109,7 +122,7 @@ Run these from the folder containing the EXE. Each command targets the existing 
 - Softbeam stores the controls in `%LOCALAPPDATA%\Softbeam\settings.ini`. Normal launches start with the light off. Changing the display arrangement turns the light off so you can check the new layout.
 - Softbox needs a second extended display. In Studio, all secondary displays become lights. Narrow the frame if it covers controls you need to see.
 - If a shortcut is busy, click the tray icon. You can turn off global shortcuts in Settings.
-- To remove Softbeam, quit with **×**, then remove the executable and the local settings folder.
+- To remove Softbeam, turn off startup in **Settings → Startup**, choose **Quit Softbeam** from the tray menu, then remove the executable and the local settings folder.
 
 </details>
 

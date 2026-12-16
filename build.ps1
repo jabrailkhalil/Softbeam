@@ -19,7 +19,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Icon generation failed.' }
     $common = @('/platform:anycpu', '/win32manifest:src\app.manifest', '/win32icon:obj\Softbeam.ico',
         '/reference:System.Windows.Forms.dll','/reference:System.Xaml.dll','/reference:System.Xml.dll',
-        '/reference:System.Net.Http.dll','/reference:System.Web.Extensions.dll',
+        '/reference:System.Net.Http.dll','/reference:System.Web.Extensions.dll','/reference:Microsoft.CSharp.dll',
         "/reference:$framework\WPF\PresentationFramework.dll", "/reference:$framework\WPF\PresentationCore.dll",
         "/reference:$framework\WPF\WindowsBase.dll", '/resource:src\Theme.xaml,Softbeam.Theme',
         '/resource:obj\Softbeam.ico,Softbeam.Icon')

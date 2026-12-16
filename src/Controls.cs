@@ -60,6 +60,13 @@ namespace Softbeam
             return button;
         }
 
+        public static CheckBox Check(string name,string hint,bool selected)
+        {
+            var box=new CheckBox { Content=name,IsChecked=selected };
+            Tip(box,name,hint);
+            return box;
+        }
+
         public static FrameworkElement Icon(string data, double size,string colour)
         {
             var path = new Path { Data=Geometry.Parse(data), Stroke=B(colour), StrokeThickness=1.75,

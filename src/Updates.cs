@@ -86,6 +86,7 @@ namespace Softbeam
 
         void OpenUpdates()
         {
+            DismissClose();
             options=true;
             section=2;
             Build();

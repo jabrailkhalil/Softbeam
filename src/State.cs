@@ -11,6 +11,7 @@ using Screen = System.Windows.Forms.Screen;
 namespace Softbeam
 {
     internal enum Shape { Frame, Top, Sides, Box }
+    internal enum CloseAction { Ask, Tray, Quit }
 
     internal class Profile
     {
@@ -71,6 +72,8 @@ namespace Softbeam
         public bool English = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != "ru";
         public bool Exclude = true, Keys = true;
         public bool Reminders = true;
+        public CloseAction OnClose = CloseAction.Ask;
+        public bool LaunchInTray;
         public string Skipped = "";
         public DateTime NextCheck = DateTime.MinValue;
         public const string All = "*";
@@ -147,6 +150,13 @@ namespace Softbeam
                 s.Follow = get("follow",1) != 0;
                 s.Radius = Clamp(get("radius",110),50,200);
                 s.Reminders = get("reminders",1) != 0;
+                s.LaunchInTray = get("launchInTray",0)==1;
+                string close;
+                if (map.TryGetValue("onClose",out close))
+                {
+                    if (close=="tray") s.OnClose=CloseAction.Tray;
+                    if (close=="quit") s.OnClose=CloseAction.Quit;
+                }
                 if (map.ContainsKey("skipped") && Releases.Parse(map["skipped"])!=null) s.Skipped = map["skipped"];
                 DateTime due;
                 if (map.ContainsKey("nextCheck") && DateTime.TryParseExact(map["nextCheck"],"o",
@@ -167,6 +177,8 @@ namespace Softbeam
                 var lines=new List<string> { "level="+Level, "kelvin="+Kelvin, "width="+Width, "softness="+Softness,
                     "mode="+(int)Mode, "screen="+Display, "language="+(English ? "en":"ru"),
                     "keys="+(Keys ? 1:0), "exclude="+(Exclude ? 1:0),
+                    "onClose="+OnClose.ToString().ToLowerInvariant(),
+                    "launchInTray="+(LaunchInTray ? 1:0),
                     "clearTaskbar="+(ClearTaskbar ? 1:0), "follow="+(Follow ? 1:0), "radius="+Radius,
                     "reminders="+(Reminders ? 1:0), "skipped="+Skipped,
                     "nextCheck="+NextCheck.ToString("o",CultureInfo.InvariantCulture) };

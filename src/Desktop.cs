@@ -17,6 +17,8 @@ namespace Softbeam
         readonly DispatcherTimer refreshTimer=new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(350) };
         readonly DispatcherTimer pointerTimer=new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(22) };
         Forms.NotifyIcon tray;
+        Forms.ContextMenu trayMenu;
+        Forms.MenuItem showItem,lightItem,quitItem;
         System.Drawing.Icon smallIcon;
         IntPtr hwnd;
         bool active,closing,captureFailed;
@@ -33,13 +35,24 @@ namespace Softbeam
                 RegisterKeys();
                 Place(screens[0],true);
                 smallIcon=System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location);
-                tray=new Forms.NotifyIcon { Icon=smallIcon,Text="Softbeam",Visible=true };
+                showItem=new Forms.MenuItem("",delegate { OpenPanel(); }) { DefaultItem=true };
+                lightItem=new Forms.MenuItem("",delegate { SetActive(!active); });
+                quitItem=new Forms.MenuItem("",delegate { Quit(); });
+                trayMenu=new Forms.ContextMenu(new [] { showItem,lightItem,new Forms.MenuItem("-"),quitItem });
+                tray=new Forms.NotifyIcon { Icon=smallIcon,Text="Softbeam",ContextMenu=trayMenu,Visible=true };
                 tray.MouseClick += delegate(object sender,Forms.MouseEventArgs e) {
                     if (e.Button==Forms.MouseButtons.Left) OpenPanel();
-                    if (e.Button==Forms.MouseButtons.Right) SetActive(!active);
+                    if (e.Button==Forms.MouseButtons.Middle) SetActive(!active);
                 };
                 UpdateTray();
                 Paint();
+            };
+            // Handle Alt+F4 and the taskbar's Close command like the caption button.
+            // WPF must finish the native close event before we can hide a window.
+            Closing += delegate(object sender,System.ComponentModel.CancelEventArgs e) {
+                if (quitting || !IsVisible || tray==null || !tray.Visible || s.OnClose==CloseAction.Quit) return;
+                e.Cancel=true;
+                Dispatcher.BeginInvoke(DispatcherPriority.Input,new Action(RequestClose));
             };
             Closed += delegate {
                 closing=true;
@@ -49,6 +62,7 @@ namespace Softbeam
                 Save();
                 ReleaseKeys();
                 if (tray!=null) { tray.Visible=false; tray.Dispose(); }
+                if (trayMenu!=null) trayMenu.Dispose();
                 if (smallIcon!=null) smallIcon.Dispose();
             };
         }
@@ -57,7 +71,7 @@ namespace Softbeam
         {
             saveTimer.Stop();
             if (!dirty) return;
-            dirty=!s.Write(Settings.FileName);
+            dirty=!s.Write(settingsPath);
             if (dirty && !saveWarned)
             {
                 saveWarned=true;
@@ -73,8 +87,11 @@ namespace Softbeam
         void UpdateTray()
         {
             if (tray==null) return;
-            tray.Text=active ? T("Softbeam • Включён | ПКМ — выключить","Softbeam • On | Right-click to turn off"):
-                T("Softbeam • Выключен | ПКМ — включить","Softbeam • Off | Right-click to turn on");
+            tray.Text=active ? T("Softbeam • Свет включён | ПКМ — меню","Softbeam • Light on | Right-click for menu"):
+                T("Softbeam • Свет выключен | ПКМ — меню","Softbeam • Light off | Right-click for menu");
+            showItem.Text=T("Открыть Softbeam","Show Softbeam");
+            lightItem.Text=active ? T("Выключить свет","Turn off light"):T("Включить свет","Turn on light");
+            quitItem.Text=T("Выйти из Softbeam","Quit Softbeam");
         }
 
         void ReleaseKeys()
@@ -167,18 +184,29 @@ namespace Softbeam
             Native.SetWindowPos(hwnd,Native.Topmost,0,0,0,0,Native.NoActivate|Native.NoMove|Native.NoSize);
         }
 
+        internal void StartInTray()
+        {
+            // Create the native message target, icon and hotkeys without showing the window first.
+            new WindowInteropHelper(this).EnsureHandle();
+            if (tray==null || !tray.Visible) { OpenPanel(); return; }
+            StartUpdates();
+        }
+
         internal void OpenPanel()
         {
             if (closing) return;
             if (!IsVisible) Show();
             KeepVisible();
             FloatPanel();
-            Activate();
+            if (ShowActivated) Activate();
         }
 
         void ToTray()
         {
-            if (tray!=null) Hide();
+            if (tray==null || !tray.Visible) return;
+            DismissClose();
+            Hide();
+            Save();
         }
 
         void StopAll()
@@ -273,12 +301,13 @@ namespace Softbeam
             if (closing) return;
             switch (verb)
             {
+                case "tray": ToTray(); break;
                 case "toggle": SetActive(!active); break;
                 case "on": SetActive(true); break;
                 case "off": SetActive(false); break;
                 case "brighter": Adjust(5); break;
                 case "dimmer": Adjust(-5); break;
-                case "quit": Close(); break;
+                case "quit": Quit(); break;
                 default: OpenPanel(); break;
             }
         }

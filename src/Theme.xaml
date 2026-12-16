@@ -60,6 +60,47 @@
       </Setter.Value>
     </Setter>
   </Style>
+  <Style TargetType="CheckBox">
+    <Setter Property="Foreground" Value="#F5F4F2"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <Grid Background="Transparent">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="21"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Border x:Name="Square" Width="19" Height="19" CornerRadius="5"
+                    BorderThickness="1" BorderBrush="#83838F" Background="#17171D">
+              <Path x:Name="Tick" Data="M1,6 L5,10 L12,2" Stroke="#291D10" StrokeThickness="2"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" StrokeStartLineCap="Round"
+                    StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Hidden"/>
+            </Border>
+            <ContentPresenter Grid.Column="1" Margin="9,0,0,0" VerticalAlignment="Center"/>
+            <Border x:Name="Ring" Grid.ColumnSpan="2" CornerRadius="6" Margin="-3,1"
+                    IsHitTestVisible="False" BorderThickness="1" BorderBrush="Transparent"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Square" Property="Background" Value="#FFC374"/>
+              <Setter TargetName="Square" Property="BorderBrush" Value="#FFC374"/>
+              <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Square" Property="BorderBrush" Value="#FFE4A9"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Ring" Property="BorderBrush" Value="#FFE4A9"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <ControlTemplate x:Key="Hit" TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate>
   <Style TargetType="Slider">
     <Setter Property="Height" Value="28"/>

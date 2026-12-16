@@ -17,6 +17,7 @@ namespace Softbeam
     {
         const double W=460, H=698;
         readonly Settings s;
+        readonly string settingsPath;
         readonly Grid root=new Grid { Width=W,Height=H,Background=Brushes.Transparent,Focusable=true };
         readonly Viewbox fit=new Viewbox { Stretch=Stretch.Uniform };
         readonly Border frame;
@@ -32,9 +33,11 @@ namespace Softbeam
         bool options,painting;
         Screen[] screens;
 
-        internal Desk(Settings initial)
+        internal Desk(Settings initial,string path=null,LoginShortcut login=null)
         {
             s=initial;
+            startup=login ?? LoginShortcut.CurrentUser();
+            settingsPath=path ?? Settings.FileName;
             screens=Settings.Monitors();
             s.Validate(screens);
             Title="Softbeam";
@@ -48,7 +51,8 @@ namespace Softbeam
             WindowStartupLocation=WindowStartupLocation.Manual;
             Topmost=true;
             Width=W; Height=H;
-            fit.Child=root;
+            fit.Child=panelHost;
+            panelHost.Children.Add(root);
             frame=new Border { Background=UI.B(UI.Dark), BorderBrush=UI.B("#46464F"), BorderThickness=new Thickness(1),
                 CornerRadius=new CornerRadius(22),Child=fit,ClipToBounds=false };
             Content=frame;
@@ -62,14 +66,15 @@ namespace Softbeam
             Build();
             PreviewKeyDown += delegate(object sender,KeyEventArgs e) {
                 if (e.Key!=Key.Escape) return;
-                if (options) { options=false; Build(); }
+                if (closePrompt!=null) DismissClose();
+                else if (options) { options=false; Build(); }
                 else if (active) SetActive(false);
                 else ToTray();
                 e.Handled=true;
             };
             AddHandler(Mouse.PreviewMouseUpEvent,new MouseButtonEventHandler(delegate {
                 Dispatcher.BeginInvoke(DispatcherPriority.Input,new Action(delegate {
-                    if (IsActive && IsKeyboardFocusWithin) Keyboard.Focus(root);
+                    if (IsActive && IsKeyboardFocusWithin) Keyboard.Focus(closePrompt ?? root);
                 }));
             }),true);
         }
@@ -141,7 +146,7 @@ namespace Softbeam
             IconButton(313,options ? "M20,12 H4 M11,5 L4,12 L11,19" : UI.SettingsIcon,
                 options ? T("Назад","Back"):T("Настройки","Settings"),delegate { options=!options; section=0; Build(); });
             IconButton(355,"M5,12 H19",T("Свернуть в трей","Hide in the system tray"),ToTray);
-            IconButton(397,"M5,5 L19,19 M19,5 L5,19",T("Выключить свет и выйти","Turn off the light and quit"),Close);
+            IconButton(397,"M5,5 L19,19 M19,5 L5,19",CloseHint(),RequestClose);
             if (options) { BuildOptions(); return; }
             updateBadge=UI.At(root,UI.Action(T("Обновление","Update"),T("Доступна новая версия Softbeam","A new version is available"),
                 OpenUpdates),184,15,125,34);

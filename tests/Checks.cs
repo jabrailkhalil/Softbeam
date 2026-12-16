@@ -8,6 +8,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using System.Windows.Interop;
+using System.Windows.Input;
 using System.Windows.Controls;
 using Screen=System.Windows.Forms.Screen;
 
@@ -56,6 +57,12 @@ namespace Softbeam
             var loaded=Settings.Read(path);
             Check(loaded.Level==61 && loaded.Kelvin==5200 && loaded.Width==18 && loaded.Softness==64,"persist light");
             Check(!loaded.Keys && loaded.English && loaded.Mode==Shape.Sides && loaded.Display==Settings.All,"persist options");
+            Check(loaded.OnClose==CloseAction.Ask,"ask before closing by default");
+            foreach (CloseAction choice in Enum.GetValues(typeof(CloseAction)))
+            {
+                loaded.OnClose=choice;
+                Check(loaded.Write(path) && Settings.Read(path).OnClose==choice,"restore close preference "+choice);
+            }
             Check(loaded.ClearTaskbar && loaded.Follow && loaded.Reminders && loaded.Radius==110,"new defaults");
             loaded.ClearTaskbar=false; loaded.Follow=false; loaded.Radius=150;
             loaded.Skipped="v1.10.0"; loaded.NextCheck=DateTime.UtcNow.AddDays(1); loaded.Reminders=false;
@@ -68,6 +75,10 @@ namespace Softbeam
             Check(loaded.Write(path) && Settings.Read(path).PreviousLight.Kelvin==5200,"recall settings across restarts");
             File.WriteAllText(path,"level=-50\nmode=7\nwidth=47895\nsoftness=40\nkelvin=99999999999999");
             var bad=Settings.Read(path);
+            Check(bad.OnClose==CloseAction.Ask,"ask after upgrading from a version with no close preference");
+            Check(!bad.LaunchInTray,"upgrades open the panel normally");
+            File.AppendAllText(path,"\nonClose=unknown");
+            Check(Settings.Read(path).OnClose==CloseAction.Ask,"invalid preference defaults to ask");
             Check(bad.Follow && bad.ClearTaskbar && bad.Reminders,"upgrade without new keys");
             Check(bad.Level==1 && bad.Mode==Shape.Frame && bad.Width==36 && bad.Softness==40 && bad.Kelvin==5600,"invalid values");
             File.Delete(path);
@@ -230,11 +241,13 @@ namespace Softbeam
                 Pointer();
                 Pixels();
                 NativeLayers();
-                var desk=new Desk(new Settings { English=false }) { ShowActivated=false };
+                var desk=new Desk(new Settings { English=false },Path.GetFullPath("obj/desk-test.ini")) { ShowActivated=false };
                 try { desk.TestControls(); }
-                finally { desk.Close(); }
+                finally { desk.Quit(); }
+                Desk.TestCloseActions();
+                Desk.TestStartup();
+                Desk.TestHiddenSession(app);
                 Console.WriteLine("OK / "+assertions+" checks");
-                app.Shutdown();
                 return 0;
             }
             catch(Exception e) { Console.Error.WriteLine(e); return 1; }
@@ -250,7 +263,7 @@ namespace Softbeam
             frame.UpdateLayout();
             var image=Checks.Render(frame,W,H,scale);
             Checks.Write(image,name);
-            Inspect(root);
+            Inspect(panelHost);
         }
         void Inspect(DependencyObject parent)
         {
@@ -270,6 +283,220 @@ namespace Softbeam
                 Inspect(child);
             }
         }
+        Button TestButton(Panel panel,string name)
+        {
+            return panel.Children.OfType<Button>().Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)==name);
+        }
+
+        Grid PromptContent()
+        {
+            return (Grid)((Border)closePrompt.Children[1]).Child;
+        }
+
+        internal static void TestStartup()
+        {
+            foreach (bool manualTray in new[] {true,false})
+            {
+                Checks.Check(Program.StartHidden("",manualTray)==manualTray,"normal launch respects user preference");
+                Checks.Check(!Program.StartHidden("show",manualTray) && !Program.StartHidden("login-window",manualTray),
+                    "explicit panel overrides normal launch");
+                Checks.Check(Program.StartHidden("login-tray",manualTray) && Program.StartHidden("tray",manualTray),
+                    "tray override ignores manual selection");
+            }
+            // Exercise the real .lnk format in an isolated folder. Never change OS startup in tests.
+            string dir=Path.GetFullPath("obj/Пуск "+Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            string path=Path.Combine(dir,"settings.ini");
+            string file=Path.Combine(dir,"Softbeam.lnk");
+            string exe=Path.Combine(dir,"Softbeam test.exe");
+            string source=System.Reflection.Assembly.GetExecutingAssembly().Location;
+            File.Copy(source,exe);
+            var link=new LoginShortcut(dir,exe);
+            var other=new LoginShortcut(dir,source);
+            var settings=new Settings { Keys=false,Reminders=false,English=false };
+            Func<Desk> make=()=>new Desk(settings,path,link) { Opacity=0,ShowActivated=false,ShowInTaskbar=false };
+            var desk=make();
+            try
+            {
+                bool flashed=false;
+                desk.IsVisibleChanged+=delegate { if (desk.IsVisible) flashed=true; };
+                desk.StartInTray(); Checks.Idle();
+                Checks.Check(!flashed && !desk.active && desk.tray.Visible && desk.started,"tray startup without flashing or lighting");
+                desk.showItem.PerformClick(); Checks.Idle();
+                Checks.Check(desk.IsVisible && !desk.active,"reopen a tray launch");
+                desk.Command("tray"); Checks.Idle();
+                Checks.Check(!desk.IsVisible && desk.tray.Visible && desk.closePrompt==null,"explicit tray command");
+                desk.Command("show"); Checks.Idle();
+                Checks.Check(desk.IsVisible && !desk.active,"explicit show command");
+                Action<string> click=name=>desk.TestButton(desk.root,name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                click("Настройки");
+                click("Запуск");
+                Checks.Check(link.Read()==LoginMode.Off && !File.Exists(file) && !settings.LaunchInTray,"startup is opt-in");
+                desk.Snapshot("startup-ru",1);
+                click("При входе в Windows · В трее");
+                Checks.Check(link.Read()==LoginMode.Tray && !settings.LaunchInTray,"login in tray, manual in window");
+                desk.Snapshot("startup-tray",1.5);
+                click("Обычный запуск · В трее");
+                desk.Save();
+                Checks.Check(Settings.Read(path).LaunchInTray && link.Read()==LoginMode.Tray,"persist manual tray");
+                click("При входе в Windows · С окном");
+                Checks.Check(link.Read()==LoginMode.Window && settings.LaunchInTray,"login with panel, manual in tray");
+                settings.English=true;
+                desk.Build();
+                desk.Snapshot("startup-en",1.25);
+                click("Manual launch · Show panel");
+                desk.Save();
+                Checks.Check(!Settings.Read(path).LaunchInTray && link.Read()==LoginMode.Window,"manual setting independent");
+                Checks.Check(other.Read()==LoginMode.Moved && other.Set(LoginMode.Tray) && link.Read()==LoginMode.Moved,
+                    "portable copy can repair its own outdated shortcut");
+                click("When I sign in to Windows · Off");
+                Checks.Check(!File.Exists(file) && link.Read()==LoginMode.Off,"disable removes our shortcut");
+                File.WriteAllText(file,"leave this unrelated file alone");
+                Checks.Check(!link.Set(LoginMode.Tray) && !link.Set(LoginMode.Off) &&
+                    File.ReadAllText(file)=="leave this unrelated file alone","don't alter a foreign shortcut");
+                settings.English=false;
+                desk.Build();
+                desk.Snapshot("startup-error",1.25);
+            }
+            finally { desk.Quit(); }
+            desk=make();
+            try
+            {
+                desk.StartInTray(); Checks.Idle();
+                desk.quitItem.PerformClick(); Checks.Idle();
+                Checks.Check(desk.closing && !desk.tray.Visible && !desk.updateTimer.IsEnabled,"exit before ever showing panel");
+            }
+            finally { desk.Quit(); }
+            File.Delete(exe);
+            File.Delete(path);
+            File.Delete(file);
+            Directory.Delete(dir);
+        }
+
+        internal static void TestHiddenSession(Application app)
+        {
+            // Exercise the same Run() overload and shutdown policy as a sign-in launch.
+            var desk=new Desk(new Settings { Keys=false,Reminders=false },Path.GetFullPath("obj/hidden-test.ini"))
+                { Opacity=0,ShowActivated=false,ShowInTaskbar=false };
+            app.MainWindow=desk;
+            app.ShutdownMode=ShutdownMode.OnMainWindowClose;
+            bool shown=false,ready=false;
+            desk.IsVisibleChanged+=delegate { shown|=desk.IsVisible; };
+            desk.StartInTray();
+            app.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate {
+                ready=desk.tray.Visible && desk.updateTimer.IsEnabled && !desk.active && !desk.IsVisible;
+                desk.quitItem.PerformClick();
+            }));
+            int result=app.Run();
+            Checks.Check(result==0 && ready && !shown && desk.closing,"silent startup and clean tray exit in WPF event loop");
+        }
+
+        internal static void TestCloseActions()
+        {
+            string path=Path.GetFullPath("obj/tray-test.ini");
+            Func<Settings,Desk> create=p=>{
+                p.Keys=false;
+                p.Reminders=false;
+                p.Level=1;
+                var test=new Desk(p,path) { Opacity=0,ShowActivated=false,ShowInTaskbar=false };
+                test.Show();
+                Checks.Idle();
+                return test;
+            };
+            Action<Button> click=b=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var desk=create(new Settings { English=false });
+            try
+            {
+                click(desk.TestButton(desk.root,"Закрыть панель…"));
+                Checks.Check(desk.closePrompt!=null && !desk.root.IsEnabled && desk.IsVisible,"caption opens a single question");
+                var original=desk.closePrompt;
+                desk.RequestClose();
+                Checks.Check(original==desk.closePrompt,"no duplicate questions");
+                var dialog=desk.PromptContent();
+                var check=dialog.Children.OfType<CheckBox>().Single();
+                Checks.Check(check.IsChecked==false,"remember is opt-in");
+                check.IsChecked=true;
+                click(desk.TestButton(dialog,"Отмена"));
+                Checks.Check(desk.closePrompt==null && desk.root.IsEnabled && desk.s.OnClose==CloseAction.Ask,"cancel forgets checkbox");
+                desk.Close(); Checks.Idle();
+                Checks.Check(desk.IsVisible && desk.closePrompt!=null,"native Close asks too");
+                click(desk.TestButton(desk.PromptContent(),"Свернуть в трей"));
+                Checks.Check(!desk.IsVisible && desk.tray.Visible && !desk.closing && desk.s.OnClose==CloseAction.Ask,"one-time hide");
+                desk.showItem.PerformClick(); Checks.Idle();
+                Checks.Check(desk.IsVisible && desk.closePrompt==null,"left click equivalent reopens panel");
+                desk.lightItem.PerformClick();
+                var previous=desk.layers.Values.Single();
+                desk.RequestClose();
+                desk.PromptContent().Children.OfType<CheckBox>().Single().IsChecked=true;
+                var escape=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(desk),
+                    Environment.TickCount,Key.Escape) { RoutedEvent=Keyboard.PreviewKeyDownEvent };
+                desk.closePrompt.RaiseEvent(escape);
+                Checks.Check(escape.Handled && desk.closePrompt==null && desk.IsVisible && desk.active &&
+                    desk.s.OnClose==CloseAction.Ask,"Esc cancels question without changing light or preference");
+                Checks.Check(desk.tray.ContextMenu==desk.trayMenu && desk.quitItem.Text=="Выйти из Softbeam","localized tray menu");
+                click(desk.TestButton(desk.root,"Свернуть в трей"));
+                Checks.Check(!desk.IsVisible && desk.active && desk.closePrompt==null,"minus bypasses question");
+                desk.Command("show");
+                desk.RequestClose();
+                desk.PromptContent().Children.OfType<CheckBox>().Single().IsChecked=true;
+                click(desk.TestButton(desk.PromptContent(),"Свернуть в трей"));
+                Checks.Check(!desk.IsVisible && desk.active && desk.layers.Values.Single()==previous,"tray preserves live light");
+                Checks.Check(Settings.Read(path).OnClose==CloseAction.Tray,"remember tray on disk");
+                desk.OpenPanel();
+                desk.Close(); Checks.Idle();
+                Checks.Check(!desk.IsVisible && desk.closePrompt==null && desk.active,"remembered tray for native close");
+                desk.quitItem.PerformClick(); Checks.Idle();
+                Checks.Check(desk.closing && !desk.tray.Visible && desk.layers.Count==0,"tray Exit releases the light and icon");
+            }
+            finally { desk.Quit(); }
+            desk=create(Settings.Read(path));
+            try
+            {
+                desk.RequestClose();
+                Checks.Check(!desk.IsVisible && desk.closePrompt==null,"tray remembered across launches");
+                desk.OpenPanel();
+                desk.options=true; desk.Build();
+                var ask=desk.root.Children.OfType<CheckBox>().Single();
+                ask.IsChecked=true;
+                ask.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+                Checks.Check(desk.s.OnClose==CloseAction.Ask,"settings restore ask");
+                desk.RequestClose();
+                desk.PromptContent().Children.OfType<CheckBox>().Single().IsChecked=true;
+                click(desk.TestButton(desk.PromptContent(),"Выйти"));
+                Checks.Check(desk.closing && Settings.Read(path).OnClose==CloseAction.Quit,"remember exit");
+            }
+            finally { desk.Quit(); }
+            desk=create(Settings.Read(path));
+            try
+            {
+                click(desk.TestButton(desk.root,"Выключить свет и выйти"));
+                Checks.Check(desk.closing && desk.closePrompt==null,"exit remembered across launches");
+            }
+            finally { desk.Quit(); }
+            desk=create(new Settings { English=true });
+            try
+            {
+                desk.options=true; desk.Build();
+                click(desk.TestButton(desk.root,"Quit"));
+                Checks.Check(desk.s.OnClose==CloseAction.Quit && !desk.closing,"choose quit in settings without quitting");
+                click(desk.TestButton(desk.root,"To tray"));
+                Checks.Check(desk.s.OnClose==CloseAction.Tray && !desk.closing,"choose tray in settings");
+                desk.SetCloseChoice(CloseAction.Ask);
+                Checks.Check(desk.quitItem.Text=="Quit Softbeam","English tray menu");
+                desk.RequestClose();
+                click(desk.TestButton(desk.PromptContent(),"Quit"));
+                Checks.Check(desk.closing && Settings.Read(path).OnClose==CloseAction.Ask,"one-time exit doesn't persist");
+            }
+            finally { desk.Quit(); }
+            desk=create(new Settings { English=true });
+            try
+            {
+                desk.RequestClose();
+                desk.Command("quit");
+                Checks.Check(desk.closing,"explicit CLI quit bypasses the dialog");
+            }
+            finally { desk.Quit(); }
+        }
         internal void TestControls()
         {
             // The test window isn't brought to the foreground. Render its own WPF tree only.
@@ -281,10 +508,18 @@ namespace Softbeam
                 Snapshot("panel-125",1.25);
                 Snapshot("panel-150",1.5);
                 Snapshot("panel-100",1.0);
+                ShowClosePrompt();
+                Snapshot("close-ru",1.5);
+                PromptContent().Children.OfType<CheckBox>().Single().IsChecked=true;
+                Snapshot("close-ru-checked",1.25);
+                DismissClose();
                 s.SetLight(1,2500,2,0); Paint(); Snapshot("minimum",1.5);
                 s.SetLight(100,8500,36,100); Paint(); Snapshot("maximum",1.5);
                 s.SetLight(92,5600,16,35); Paint();
                 options=true; Build(); Snapshot("settings-ru",1.5);
+                SetCloseChoice(CloseAction.Tray);
+                Snapshot("settings-to-tray",1.5);
+                SetCloseChoice(CloseAction.Ask);
                 var radius=root.Children.OfType<Dial>().Single();
                 radius.Bar.Value=145;
                 Checks.Check(Current.Radius==145,"set radius with slider");
@@ -384,6 +619,9 @@ namespace Softbeam
                 section=0;
                 Build(); Snapshot("settings",1.5);
                 options=false; Build(); Snapshot("panel",2);
+                ShowClosePrompt();
+                Snapshot("close-en",1);
+                DismissClose();
                 var previous=Current.Copy();
                 Boost();
                 Checks.Check(Current.IsMax && Current.Level==100 && Current.Kelvin==6500,"max");
