@@ -49,7 +49,7 @@ private struct ScreenPreview: View {
         .frame(width: 149, height: 85).cornerRadius(6)
         .padding(4).background(ink).cornerRadius(9)
         .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.white.opacity(0.32)))
-        .drawingGroup().rotationEffect(.degrees(-5)).shadow(color:.black.opacity(0.5), radius:10, y:6)
+        .shadow(color:.black.opacity(0.5), radius:10, y:6)
         .accessibilityHidden(true)
     }
 }
