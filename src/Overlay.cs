@@ -49,7 +49,7 @@ namespace Softbeam
 
     internal sealed class LightSurface : FrameworkElement
     {
-        internal Settings State;
+        internal Profile State;
         internal Shape Mode;
         readonly RadialGradientBrush clear = new RadialGradientBrush {
             MappingMode=BrushMappingMode.Absolute, SpreadMethod=GradientSpreadMethod.Pad,
@@ -147,13 +147,13 @@ namespace Softbeam
             surface.Pointer(new Point((p.X-Area.Left)/dpi.DpiScaleX,(p.Y-Area.Top)/dpi.DpiScaleY));
         }
 
-        public void Update(Settings s, Shape mode)
+        public void Update(Profile s, Shape mode, bool exclude)
         {
-            if (excluded != s.Exclude)
+            if (excluded != exclude)
             {
                 bool supported = Environment.OSVersion.Version.Build >= 19041;
-                ExclusionActive = supported && Native.SetWindowDisplayAffinity(Handle,s.Exclude ? 0x11u : 0u) && s.Exclude;
-                excluded = s.Exclude;
+                ExclusionActive = supported && Native.SetWindowDisplayAffinity(Handle,exclude ? 0x11u : 0u) && exclude;
+                excluded = exclude;
             }
             surface.State = s;
             surface.Mode = mode;

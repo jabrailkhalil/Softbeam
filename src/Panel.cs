@@ -76,6 +76,53 @@ namespace Softbeam
 
         string T(string ru,string en) { return s.T(ru,en); }
 
+        bool Both { get { return s.Display==Settings.All; } }
+        bool Together { get { return s.Target==Settings.All; } }
+        Profile Current { get { return s.For(Together ? screens[0].DeviceName:s.Target); } }
+        Profile[] Targets
+        {
+            get { return Together ? screens.Select(x=>s.For(x.DeviceName)).ToArray() : new[]{Current}; }
+        }
+        static string Range(Profile[] profiles, Func<Profile,int> pick)
+        {
+            int min=profiles.Min(pick),max=profiles.Max(pick);
+            return min==max ? null : min+"–"+max;
+        }
+
+        void SelectTarget(string key)
+        {
+            s.Edit=key;
+            s.Validate(screens);
+            Build();
+            QueueSave();
+        }
+
+        void TargetButtons(double y)
+        {
+            if (!Both) return;
+            UI.At(root,UI.Label(T("Настроить","Adjust"),13,UI.Sub,true),24,y+4,111,25);
+            UI.At(root,UI.Box("#101014",11),146,y,291,34);
+            string hint=T("Меняй только выбранный параметр на всех экранах. Остальные настройки останутся разными.",
+                "Adjust a single control across all displays. The other settings stay independent.");
+            var common=UI.At(root,UI.Action(T("Вместе","Together"),hint,delegate { SelectTarget(Settings.All); }),149,y+3,103,28);
+            common.Background=UI.B(Together ? "#3B3027":"Transparent");
+            common.Foreground=UI.B(Together ? UI.Amber:UI.Sub);
+            int count=screens.Length>4 ? 1:screens.Length;
+            for (int i=0;i<count;i++)
+            {
+                bool cycle=screens.Length>4;
+                int n=cycle ? Array.FindIndex(screens,x=>x.DeviceName==s.Edit):i;
+                string key=cycle ? screens[(n+1)%screens.Length].DeviceName:screens[i].DeviceName;
+                string label=cycle ? (Together ? T("Выбрать экран","Pick display") : ScreenLabel(n))+"  ›" : "№ "+(i+1);
+                bool selected=cycle ? !Together : s.Edit==key;
+                string help=cycle ? T("Следующий экран для настройки","Edit the next display"):
+                    T("Настроить экран ","Adjust screen ")+(i+1)+T(". Остальные останутся включёнными.",". Other displays stay on.");
+                var button=UI.At(root,UI.Action(label,help,delegate { SelectTarget(key); }),252+182.0*i/count,y+3,182.0/count,28);
+                button.Background=UI.B(selected ? "#3B3027":"Transparent");
+                button.Foreground=UI.B(selected ? UI.Amber:UI.Sub);
+            }
+        }
+
         void Build()
         {
             root.Children.Clear();
@@ -101,28 +148,30 @@ namespace Softbeam
             updateBadge.Foreground=UI.B(UI.Amber);
             updateBadge.Background=UI.B("#3B3027");
             RefreshNotice();
-            preview=UI.At(root,new Preview { State=s,IsHitTestVisible=false },23,65,414,140);
+            preview=UI.At(root,new Preview { State=s,Monitors=screens,IsHitTestVisible=false },23,65,414,140);
             dot=UI.At(root,UI.Box("#BBBBBE",5),44,98,8,8);
             status=UI.At(root,UI.Label("",15,UI.Text,true),61,90,150,25);
             power=UI.At(root,UI.Action("","",delegate { SetActive(!active); }),43,126,150,47);
             ScreenButtons();
+            TargetButtons(265);
 
-            UI.At(root,UI.Label(T("Форма света","Light shape"),15,UI.Text,true),24,277,205,27);
-            maximum=UI.At(root,UI.Action("","",Boost),305,272,132,34);
+            UI.At(root,UI.Label(T("Форма света","Light shape"),15,UI.Text,true),24,Both ? 307:277,205,27);
+            maximum=UI.At(root,UI.Action("","",Boost),305,Both ? 303:272,132,34);
             string[] names = { T("Рамка","Frame"),T("Сверху","Top"),T("По бокам","Sides"),T("Софтбокс","Softbox") };
             string[] tips = {
                 T("Свет по четырём краям. Центр экрана остаётся свободным.","Light all four edges and keep the centre clear."),
                 T("Широкая полоса над рабочим окном.","A light strip above your workspace."),
                 T("Две вертикальные полосы слева и справа.","Two vertical light strips, left and right."),
                 screens.Length==1 ? T("Для софтбокса подключи второй экран.","Connect a second screen to use Softbox."):
+                Both && s.Edit==screens[0].DeviceName ? T("Для софтбокса выбери дополнительный экран.","Select a secondary display for Softbox."):
                 T("Заполняет один экран светом. В «Студии» основной экран сохраняет рамку, остальные светятся целиком.",
                   "Fill one screen with light. Studio keeps a frame on the main screen and fills the others.")
             };
             for (int i=0;i<4;i++)
             {
                 int n=i;
-                Button b=UI.At(root,UI.Action(names[i],tips[i],delegate { Choose((Shape)n); }),23+106*i,314,96,66);
-                b.IsEnabled=i!=3 || screens.Length>1;
+                Button b=UI.At(root,UI.Action(names[i],tips[i],delegate { Choose((Shape)n); }),23+106*i,Both ? 341:314,96,Both ? 52:66);
+                b.IsEnabled=i!=3 || (screens.Length>1 && !(Both && s.Edit==screens[0].DeviceName));
                 b.Tag=names[i];
                 modes[i]=b;
             }
@@ -140,10 +189,12 @@ namespace Softbeam
                 "Open keyboard shortcut settings"),delegate { options=true; section=1; Build(); }),14,649,189,37);
             var reset=UI.At(root,UI.Action(T("Сбросить","Reset"),T("Вернуть начальную форму, яркость, оттенок и ширину.",
                 "Restore the original light shape and values."),delegate {
-                    var defaults=new Settings();
-                    s.PreviousLight=null;
-                    s.Mode=defaults.Mode;
-                    s.SetLight(defaults.Level,defaults.Kelvin,defaults.Width,defaults.Softness);
+                    var defaults=new Profile();
+                    s.Modify(screens,p=>{
+                        p.PreviousLight=null;
+                        p.Mode=defaults.Mode;
+                        p.SetLight(defaults.Level,defaults.Kelvin,defaults.Width,defaults.Softness);
+                    });
                     Changed();
                 }),326,649,119,37);
             reset.Content=UI.Pair(UI.Reset,T("Сбросить","Reset"),16,13,UI.Sub,false);
@@ -160,13 +211,15 @@ namespace Softbeam
         {
             return UI.At(root,new Dial(index,name,hint,min,max,step,delegate(int value) {
                 if (painting) return;
-                switch (index)
-                {
-                    case 0:s.Level=value;break;
-                    case 1:s.Kelvin=value;break;
-                    case 2:s.Width=value;break;
-                    case 3:s.Softness=value;break;
-                }
+                s.Modify(screens,p=>{
+                    switch (index)
+                    {
+                        case 0:p.Level=value;break;
+                        case 1:p.Kelvin=value;break;
+                        case 2:p.Width=value;break;
+                        case 3:p.Softness=value;break;
+                    }
+                });
                 Changed();
             }),24,397+index*60,412,54);
         }
@@ -218,20 +271,26 @@ namespace Softbeam
             power.Background=active ? (Brush)UI.B("#514745"):new LinearGradientBrush(UI.C("#FFD788"),UI.C("#FFA969"),17);
             power.BorderBrush=UI.B(active ? "#9A8171":"#35FFFFFF");
             UI.Tip(power,action,action+(registered[0] ? "   ·   "+shortcutNames[0]:""));
-            string max=s.IsMax ? T("Вернуть","Restore"):T("Максимум","Max light");
-            maximum.Content=UI.Pair(s.IsMax ? UI.Reset:UI.Flash,max,16,13,UI.Amber,false);
+            var profiles=Targets;
+            var light=profiles[0];
+            bool boosted=profiles.All(p=>p.IsMax);
+            string max=boosted ? T("Вернуть","Restore"):T("Максимум","Max light");
+            maximum.Content=UI.Pair(boosted ? UI.Reset:UI.Flash,max,16,13,UI.Amber,false);
             maximum.Background=UI.B("#332A24");
-            UI.Tip(maximum,max,s.IsMax ? T("Вернуть параметры до усиления.","Recall the previous light settings."):
+            UI.Tip(maximum,max,boosted ? T("Вернуть параметры до усиления.","Recall the previous light settings."):
                 T("100 % яркости, белый цвет и широкая полоса с узким плавным краем.",
                   "100% brightness, pure white and a wide strip with a short fade."));
+            var selectedShape=Together && profiles.Skip(1).All(p=>p.Mode==Shape.Box) &&
+                (light.Mode==Shape.Frame || light.Mode==Shape.Box) ? Shape.Box :
+                profiles.All(p=>p.Mode==light.Mode) ? light.Mode : (Shape?)null;
             for (int i=0;i<modes.Length;++i)
             {
-                bool selected=(int)s.Mode==i;
+                bool selected=selectedShape==(Shape)i;
                 var b=modes[i];
                 b.Background=UI.B(selected ? "#3B3027":"#24242B");
                 b.BorderBrush=UI.B(selected ? "#E3A55D":"#323239");
                 string title=(string)b.Tag;
-                if (i==3 && s.Display==Settings.All) title=T("Студия","Studio");
+                if (i==3 && Together) title=T("Студия","Studio");
                 System.Windows.Automation.AutomationProperties.SetName(b,title);
                 b.Content=UI.Pair(UI.Modes[i],title,22,12.5,selected ? UI.Amber:"#C4C4CF",true);
             }
@@ -249,9 +308,11 @@ namespace Softbeam
                 b.Background=UI.B(selected ? "#33333C":"Transparent");
                 b.Content=UI.Pair(all ? UI.Both:UI.Monitor,text,17,13,selected ? UI.Text:UI.Sub,false);
             }
-            bool strips=s.Mode!=Shape.Box || s.Display==Settings.All;
-            dials[0].Set(s.Level,true); dials[1].Set(s.Kelvin,true);
-            dials[2].Set(s.Width,strips); dials[3].Set(s.Softness,strips);
+            bool strips=light.Mode!=Shape.Box || Together;
+            dials[0].Set(light.Level,true,Range(profiles,p=>p.Level));
+            dials[1].Set(light.Kelvin,true,Range(profiles,p=>p.Kelvin));
+            dials[2].Set(light.Width,strips,Range(profiles,p=>p.Width));
+            dials[3].Set(light.Softness,strips,Range(profiles,p=>p.Softness));
             string key=s.Keys ? (registered[0] ? shortcutNames[0]:T("Клавиши заняты","Shortcut busy")):
                 T("Клавиши отключены","Shortcuts off");
             hotkey.Content=UI.Pair(UI.Keyboard,key,18,13,UI.Sub,false);
@@ -260,33 +321,38 @@ namespace Softbeam
 
         internal void Choose(Shape shape)
         {
-            if (shape==Shape.Box && screens.Length<2) return;
-            s.Mode=shape;
-            if (s.Mode==Shape.Box && s.Display==screens[0].DeviceName)
+            if (shape==Shape.Box && (screens.Length<2 || (Both && s.Edit==screens[0].DeviceName))) return;
+            if (shape==Shape.Box && s.Display==screens[0].DeviceName)
                 s.Display=screens[1].DeviceName;
+            s.Modify(screens,p=>p.Mode=shape);
             Changed();
         }
 
         internal void SelectDisplay(string device)
         {
+            bool previous=Both;
             s.Display=device;
             s.Validate(screens);
+            if (previous!=Both) Build();
             Changed();
         }
 
         internal void Boost()
         {
-            if (s.IsMax)
-            {
-                var old=s.PreviousLight ?? new Settings();
-                s.SetLight(old.Level,old.Kelvin,old.Width,old.Softness);
-                s.PreviousLight=null;
-            }
-            else
-            {
-                s.PreviousLight=s.Copy();
-                s.SetLight(100,6500,24,12);
-            }
+            bool restore=Targets.All(p=>p.IsMax);
+            s.Modify(screens,p=>{
+                if (restore)
+                {
+                    var old=p.PreviousLight ?? new Profile();
+                    p.SetLight(old.Level,old.Kelvin,old.Width,old.Softness);
+                    p.PreviousLight=null;
+                }
+                else if (!p.IsMax)
+                {
+                    p.PreviousLight=p.Copy();
+                    p.SetLight(100,6500,24,12);
+                }
+            });
             Changed();
         }
     }

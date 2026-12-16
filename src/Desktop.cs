@@ -135,7 +135,7 @@ namespace Softbeam
 
         internal void Adjust(int delta)
         {
-            s.Level=Math.Min(100,Math.Max(1,s.Level+delta));
+            s.Modify(screens,p=>p.Level=Math.Min(100,Math.Max(1,p.Level+delta)));
             Changed();
         }
 
@@ -192,7 +192,7 @@ namespace Softbeam
         void FollowCursor()
         {
             System.Drawing.Point p;
-            System.Drawing.Point? pos=s.Follow && Native.GetCursorPos(out p) ? p : (System.Drawing.Point?)null;
+            System.Drawing.Point? pos=Native.GetCursorPos(out p) ? p : (System.Drawing.Point?)null;
             foreach (Overlay layer in layers.Values) layer.Follow(pos);
         }
 
@@ -200,6 +200,7 @@ namespace Softbeam
         {
             bool raised=false;
             bool failed=false;
+            bool follow=false,box=false;
             foreach (Screen screen in screens)
             {
                 string key=screen.DeviceName;
@@ -210,7 +211,10 @@ namespace Softbeam
                     if (layers.TryGetValue(key,out layer)) { layer.Close(); layers.Remove(key); }
                     continue;
                 }
-                var area=s.ClearTaskbar ? screen.WorkingArea : screen.Bounds;
+                var profile=s.For(key);
+                var area=profile.ClearTaskbar ? screen.WorkingArea : screen.Bounds;
+                follow|=profile.Follow;
+                box|=shape.Value==Shape.Box;
                 if (!layers.TryGetValue(key,out layer))
                 {
                     layer=new Overlay(area);
@@ -218,7 +222,7 @@ namespace Softbeam
                     raised=true;
                 }
                 else if (layer.Area!=area) { layer.Position(area); raised=true; }
-                layer.Update(s,shape.Value);
+                layer.Update(profile,shape.Value,s.Exclude);
                 if (s.Exclude && !layer.ExclusionActive) failed=true;
             }
             if (failed && !captureFailed)
@@ -226,8 +230,8 @@ namespace Softbeam
                        "The light may be visible in recordings. Check the capture preview."));
             captureFailed=failed;
             FollowCursor();
-            pointerTimer.IsEnabled=s.Follow;
-            if (raised || s.Mode==Shape.Box)
+            pointerTimer.IsEnabled=follow;
+            if (raised || box)
             {
                 KeepVisible();
                 FloatPanel();

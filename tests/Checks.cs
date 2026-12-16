@@ -199,7 +199,7 @@ namespace Softbeam
                     Console.WriteLine("Work area "+work);
                     Check(bounds.Left==work.Left && bounds.Top==work.Top && bounds.Right==work.Right && bounds.Bottom==work.Bottom,"taskbar clear");
                     layer.Position(new System.Drawing.Rectangle(area.Left+5,area.Top+5,260,150));
-                    layer.Update(new Settings { Level=1, Exclude=true },Shape.Frame);
+                    layer.Update(new Profile { Level=1 },Shape.Frame,true);
                     Idle();
                     layer.Follow(new System.Drawing.Point(area.Left+30,area.Top+10));
                     var brush=((LightSurface)layer.Content).OpacityMask as RadialGradientBrush;
@@ -211,7 +211,7 @@ namespace Softbeam
                     Idle();
                     Check(WindowFromPoint(new System.Drawing.Point(area.Left+30,area.Top+10))!=layer.Handle,"through light strip");
                     Console.WriteLine("Capture exclusion accepted: "+layer.ExclusionActive);
-                    layer.Update(new Settings { Level=1, Exclude=false },Shape.Frame);
+                    layer.Update(new Profile { Level=1 },Shape.Frame,false);
                     Check(!layer.ExclusionActive,"capture enabled again");
                 }
                 finally {layer.Close();}
@@ -287,16 +287,18 @@ namespace Softbeam
                 options=true; Build(); Snapshot("settings-ru",1.5);
                 var radius=root.Children.OfType<Dial>().Single();
                 radius.Bar.Value=145;
-                Checks.Check(s.Radius==145,"set radius with slider");
+                Checks.Check(Current.Radius==145,"set radius with slider");
                 radius.Bar.Value=110;
                 var toggle=root.Children.OfType<Button>().Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="Просвет вокруг курсора");
                 toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Checks.Check(!s.Follow && !root.Children.OfType<Dial>().Single().IsEnabled,"turn pointer opening off");
+                Checks.Check(!Current.Follow && !root.Children.OfType<Dial>().Single().IsEnabled,"turn pointer opening off");
                 Snapshot("pointer-off",1.25);
-                s.Follow=true;
-                var original=s.Copy();
+                s.Modify(screens,p=>p.Follow=true);
+                var original=Current.Copy();
+                var originalDisplay=s.Display;
                 s.Display=screens.Length>1 ? Settings.All:screens[0].DeviceName;
-                s.SetLight(1,5600,5,50);
+                s.Modify(screens,p=>p.SetLight(1,5600,5,50));
+                Build();
                 SetActive(true);
                 Checks.Idle();
                 Checks.Check(pointerTimer.IsEnabled && layers.Count==screens.Length,"start cursor timer");
@@ -307,9 +309,68 @@ namespace Softbeam
                 foreach (var scr in screens) Checks.Check(layers[scr.DeviceName].Area==scr.Bounds,"opt into full display");
                 SetActive(false);
                 Checks.Check(!pointerTimer.IsEnabled && layers.Count==0,"stop cursor timer");
-                s.ClearTaskbar=true;
-                s.Display=original.Display;
-                s.SetLight(original.Level,original.Kelvin,original.Width,original.Softness);
+                if (screens.Length>1)
+                {
+                    string first=screens[0].DeviceName, second=screens[1].DeviceName;
+                    SelectTarget(first);
+                    s.Modify(screens,p=>{p.ClearTaskbar=true; p.Radius=85;p.Mode=Shape.Sides;});
+                    SelectTarget(second);
+                    s.Modify(screens,p=>{p.Follow=false;p.Mode=Shape.Top;});
+                    SetActive(true);
+                    Checks.Idle();
+                    Checks.Check(layers[first].Area==screens[0].WorkingArea && layers[second].Area==screens[1].Bounds,"different live work areas");
+                    Checks.Check(((LightSurface)layers[first].Content).Mode==Shape.Sides &&
+                        ((LightSurface)layers[second].Content).Mode==Shape.Top,"different live shapes");
+                    var secondLayer=layers[second];
+                    var firstLayer=layers[first];
+                    SelectTarget(first);
+                    Checks.Check(active && layers[first]==firstLayer && layers[second]==secondLayer,"re-target without closing either layer");
+                    SetActive(false);
+                    options=false;
+                    Build();
+                    dials[0].Bar.Value=34; dials[1].Bar.Value=3500;
+                    dials[2].Bar.Value=11; dials[3].Bar.Value=75;
+                    SelectTarget(second);
+                    dials[0].Bar.Value=87; dials[1].Bar.Value=7200;
+                    dials[2].Bar.Value=22; dials[3].Bar.Value=15;
+                    Checks.Check(s.For(first).Level==34 && s.For(first).Kelvin==3500 && s.For(first).Width==11 && s.For(first).Softness==75,"independent sliders");
+                    Checks.Check(s.For(second).Level==87 && s.For(second).Kelvin==7200 && s.For(second).Width==22 && s.For(second).Softness==15,"secondary sliders");
+                    Snapshot("two-ru",1.5);
+                    s.English=true;
+                    Build(); Snapshot("two-en",1.5);
+                    s.English=false;
+                    SelectTarget(first);
+                    Choose(Shape.Box);
+                    Checks.Check(Current.Mode==Shape.Sides && !modes[3].IsEnabled,"keep primary available");
+                    SelectTarget(Settings.All);
+                    Snapshot("mixed-ru",1.5);
+                    dials[2].Bar.Value=24;
+                    Checks.Check(s.For(first).Width==24 && s.For(second).Width==24 && s.For(second).Kelvin==7200 &&
+                        s.For(first).Kelvin==3500 && s.For(second).Mode==Shape.Top && s.For(first).Mode==Shape.Sides,"joint changes keep other controls");
+                    Boost();
+                    Checks.Check(Targets.All(p=>p.IsMax),"boost both");
+                    Boost();
+                    Checks.Check(s.For(first).Level==34 && s.For(second).Level==87,"restore independently");
+                    options=true; Build(); Snapshot("mixed-settings",1.25);
+                    SelectTarget(second);
+                    Snapshot("two-settings",1.5);
+                    string path=Path.GetFullPath("obj/dual-test.ini");
+                    Checks.Check(s.Write(path),"write dual profiles");
+                    var saved=Settings.Read(path);
+                    Checks.Check(saved.Edit==second && saved.Display==Settings.All &&
+                        saved.For(first).Kelvin==3500 && saved.For(second).Kelvin==7200 && saved.For(first).ClearTaskbar &&
+                        !saved.For(second).ClearTaskbar && saved.For(first).Radius==85 && !saved.For(second).Follow,"recover dual profiles");
+                    saved.Validate(new[]{screens[0]});
+                    Checks.Check(saved.Target==first && saved.For(second).Level==87,"retain detached profile");
+                    SelectDisplay(first);
+                    Checks.Check(Current.Level==34 && Current.Mode==Shape.Sides,"recall solo");
+                    SelectDisplay(Settings.All);
+                    Checks.Check(Current.Level==87 && Current.Mode==Shape.Top,"recall edit selection");
+                    SelectTarget(Settings.All);
+                    s.Modify(screens,p=>{p.Follow=true;p.Mode=Shape.Frame;p.Radius=110;});
+                }
+                s.Modify(screens,p=>{p.ClearTaskbar=true;p.SetLight(original.Level,original.Kelvin,original.Width,original.Softness);});
+                s.Display=originalDisplay;
                 section=1; Build(); Snapshot("keys-ru",1.25);
                 section=2; Build(); Snapshot("update-idle",1);
                 available=new Version("1.10.0"); Build(); Snapshot("updates-ru",1.5);
@@ -323,20 +384,21 @@ namespace Softbeam
                 section=0;
                 Build(); Snapshot("settings",1.5);
                 options=false; Build(); Snapshot("panel",2);
-                var previous=s.Copy();
+                var previous=Current.Copy();
                 Boost();
-                Checks.Check(s.IsMax && s.Level==100 && s.Kelvin==6500,"max");
+                Checks.Check(Current.IsMax && Current.Level==100 && Current.Kelvin==6500,"max");
                 Boost();
-                Checks.Check(s.Width==previous.Width && s.Level==previous.Level && s.Kelvin==previous.Kelvin,"restore");
+                Checks.Check(Current.Width==previous.Width && Current.Level==previous.Level && Current.Kelvin==previous.Kelvin,"restore");
                 dials[1].Bar.Value=3200;
-                Checks.Check(s.Kelvin==3200,"slider value change");
+                Checks.Check(Current.Kelvin==3200,"slider value change");
                 Choose(Shape.Sides); Snapshot("warm",1.5);
                 Choose(Shape.Box);
                 if (screens.Length>1)
                 {
-                    Checks.Check(s.Display==screens[1].DeviceName && s.Mode==Shape.Box,"safe secondary");
+                    Checks.Check(s.Display==screens[1].DeviceName && Current.Mode==Shape.Box,"safe secondary");
                     Snapshot("box",1.5);
                     SelectDisplay(Settings.All);
+                    Choose(Shape.Box);
                     Boost();
                     active=true; Paint(); Snapshot("studio",2);
                     active=false;

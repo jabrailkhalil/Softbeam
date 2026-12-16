@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -45,26 +46,31 @@ namespace Softbeam
                 lang.Background=UI.B(s.English==en ? "#34343D":"Transparent");
                 lang.Foreground=UI.B(s.English==en ? UI.Text:UI.Sub);
             }
-            Option(251,T("Не закрывать панель задач","Keep the taskbar clear"),
+            TargetButtons(234);
+            var targets=Targets;
+            bool taskbar=targets.All(p=>p.ClearTaskbar), follow=targets.All(p=>p.Follow);
+            bool anyFollow=targets.Any(p=>p.Follow);
+            Option(Both ? 279:251,T("Не закрывать панель задач","Keep the taskbar clear"),
                 T("Свет доходит до панели задач. Отключи, чтобы продлить его до края экрана.",
                   "Stop at the taskbar. Turn this off to extend the light all the way to the screen edge."),
-                s.ClearTaskbar,delegate { s.ClearTaskbar=!s.ClearTaskbar; Changed(); Build(); });
-            Option(348,T("Просвет вокруг курсора","Clear area around pointer"),
+                taskbar,delegate { s.Modify(screens,p=>p.ClearTaskbar=!taskbar); Changed(); Build(); },
+                !taskbar && targets.Any(p=>p.ClearTaskbar));
+            Option(Both ? 365:348,T("Просвет вокруг курсора","Clear area around pointer"),
                 T("Свет отступает от указателя, чтобы было видно, куда нажать.",
                   "The light fades around the pointer so you can see what you’re clicking."),
-                s.Follow,delegate { s.Follow=!s.Follow; Changed(); Build(); });
+                follow,delegate { s.Modify(screens,p=>p.Follow=!follow); Changed(); Build(); },!follow && anyFollow);
             Dial radius=null;
             radius=UI.At(root,new Dial(4,T("Радиус просвета","Clear area radius"),
                 T("Размер прозрачной области с мягким краем в точках экрана.",
                   "Size of the clear area including its soft edge, in display-independent units."),
                 50,200,5,delegate(int value) {
-                    if (value==s.Radius) return;
-                    s.Radius=value;
-                    radius.Set(value,s.Follow);
+                    if (value==Current.Radius) return;
+                    s.Modify(screens,p=>p.Radius=value);
+                    radius.Set(value,anyFollow);
                     Changed();
-                }),24,440,412,56);
-            radius.Set(s.Radius,s.Follow);
-            radius.Opacity=s.Follow ? 1:0.55;
+                }),24,Both ? 450:440,412,56);
+            radius.Set(Current.Radius,anyFollow,Range(targets,p=>p.Radius));
+            radius.Opacity=anyFollow ? 1:0.55;
             Option(517,T("Исключать свет из записи","Exclude light from capture"),
                 (s.Exclude && captureFailed) ?
                     T("Windows не удалось скрыть подсветку. Проверь предпросмотр записи.",
@@ -102,18 +108,20 @@ namespace Softbeam
             help.TextWrapping=TextWrapping.Wrap;
         }
 
-        void Option(double y,string name,string hint,bool enabled,Action action)
+        void Option(double y,string name,string hint,bool enabled,Action action,bool mixed=false)
         {
             UI.At(root,UI.Label(name,15,UI.Text,true),24,y,340,26);
-            var copy=UI.At(root,UI.Label(hint,13,UI.Sub,false),24,y+31,360,61);
+            var copy=UI.At(root,UI.Label(hint,13,UI.Sub,false),24,y+29,351,55);
             copy.TextWrapping=TextWrapping.Wrap;
+            if (mixed) hint=T("На экранах разные настройки. Нажми, чтобы включить на всех.",
+                "Displays have different settings. Click to enable on all displays.");
             var button=UI.At(root,UI.Action(name,hint,action),379,y-5,61,40);
             var track=UI.Box(enabled ? UI.Amber:"#43434C",13);
             track.Width=46;
             track.Height=26;
-            var thumb=UI.Box(enabled ? "#2D2218":"#F9FAFA",10);
+            var thumb=UI.Box(mixed ? UI.Amber:enabled ? "#2D2218":"#F9FAFA",10);
             thumb.Width=thumb.Height=20;
-            thumb.HorizontalAlignment=enabled ? HorizontalAlignment.Right:HorizontalAlignment.Left;
+            thumb.HorizontalAlignment=mixed ? HorizontalAlignment.Center:enabled ? HorizontalAlignment.Right:HorizontalAlignment.Left;
             thumb.Margin=new Thickness(3);
             track.Child=thumb;
             button.Content=track;

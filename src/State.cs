@@ -12,32 +12,20 @@ namespace Softbeam
 {
     internal enum Shape { Frame, Top, Sides, Box }
 
-    internal sealed class Settings
+    internal class Profile
     {
         public int Level = 92, Kelvin = 5600, Width = 16, Softness = 35;
         public Shape Mode = Shape.Frame;
-        public string Display = "";
-        public bool English = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != "ru";
-        public bool Exclude = true, Keys = true;
-        public bool ClearTaskbar = true, Follow = true, Reminders = true;
+        public bool ClearTaskbar = true, Follow = true;
         public int Radius = 110;
-        public string Skipped = "";
-        public DateTime NextCheck = DateTime.MinValue;
-        public Settings PreviousLight;
-        public const string All = "*";
-        public static string FileName
-        {
-            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Softbeam", "settings.ini"); }
-        }
-
-        public Settings Copy()
-        {
-            var result=(Settings)MemberwiseClone();
-            result.PreviousLight=null;
-            return result;
-        }
-        public string T(string ru, string en) { return English ? en : ru; }
+        public Profile PreviousLight;
         public bool IsMax { get { return Level == 100 && Kelvin == 6500 && Width == 24 && Softness == 12; } }
+
+        public Profile Copy()
+        {
+            return new Profile { Level=Level,Kelvin=Kelvin,Width=Width,Softness=Softness,Mode=Mode,
+                ClearTaskbar=ClearTaskbar,Follow=Follow,Radius=Radius };
+        }
 
         public void SetLight(int level, int kelvin, int width, int softness)
         {
@@ -46,8 +34,78 @@ namespace Softbeam
             Width = Clamp(width, 2, 36);
             Softness = Clamp(softness, 0, 100);
         }
+        protected static int Clamp(int value, int lo, int hi) { return Math.Min(hi, Math.Max(lo, value)); }
 
-        static int Clamp(int value, int lo, int hi) { return Math.Min(hi, Math.Max(lo, value)); }
+        public string Encode()
+        {
+            string value=String.Join(",",Level,Kelvin,Width,Softness,(int)Mode,ClearTaskbar?1:0,Follow?1:0,Radius);
+            if (IsMax && PreviousLight!=null)
+                value+=","+String.Join(",",PreviousLight.Level,PreviousLight.Kelvin,PreviousLight.Width,PreviousLight.Softness);
+            return value;
+        }
+        public static Profile Decode(string data)
+        {
+            var parts=data.Split(',');
+            if (parts.Length!=8 && parts.Length!=12) return null;
+            var values=new int[parts.Length];
+            for(int i=0;i<values.Length;i++)
+                if (!Int32.TryParse(parts[i],out values[i])) return null;
+            var p=new Profile { ClearTaskbar=values[5]!=0,Follow=values[6]!=0,Radius=Clamp(values[7],50,200) };
+            p.SetLight(values[0],values[1],values[2],values[3]);
+            if (Enum.IsDefined(typeof(Shape),values[4])) p.Mode=(Shape)values[4];
+            if (p.IsMax && parts.Length==12)
+            {
+                p.PreviousLight=new Profile();
+                p.PreviousLight.SetLight(values[8],values[9],values[10],values[11]);
+            }
+            return p;
+        }
+    }
+
+    internal sealed class Settings : Profile
+    {
+        readonly Dictionary<string,Profile> profiles=new Dictionary<string,Profile>();
+        public string Display = "";
+        public string Edit = All;
+        public string Target { get { return Display==All ? Edit:Display; } }
+        public bool English = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != "ru";
+        public bool Exclude = true, Keys = true;
+        public bool Reminders = true;
+        public string Skipped = "";
+        public DateTime NextCheck = DateTime.MinValue;
+        public const string All = "*";
+        public static string FileName
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Softbeam", "settings.ini"); }
+        }
+
+        public Profile For(string id)
+        {
+            Profile p;
+            return profiles.TryGetValue(id,out p) ? p : this;
+        }
+
+        // The output selection and the edit target are independent. Changing a single
+        // control never copies the rest of the primary screen's settings to its peers.
+        public void Modify(Screen[] screens,Action<Profile> action)
+        {
+            foreach (var screen in screens)
+            {
+                string key=screen.DeviceName;
+                if (Target!=All && Target!=key) continue;
+                Profile p;
+                if (!profiles.TryGetValue(key,out p))
+                {
+                    p=Copy();
+                    if (PreviousLight!=null) p.PreviousLight=PreviousLight.Copy();
+                    profiles.Add(key,p);
+                }
+                action(p);
+                if (screen.Primary && p.Mode==Shape.Box) p.Mode=Shape.Frame;
+            }
+        }
+
+        public string T(string ru, string en) { return English ? en : ru; }
 
         public static Settings Read(string path)
         {
@@ -75,6 +133,13 @@ namespace Softbeam
                 int mode = get("mode",0);
                 if (Enum.IsDefined(typeof(Shape), mode)) s.Mode = (Shape)mode;
                 if (map.ContainsKey("screen")) s.Display = map["screen"];
+                if (map.ContainsKey("edit")) s.Edit = map["edit"];
+                foreach (var entry in map.Where(m=>m.Key.StartsWith("profile.",StringComparison.Ordinal)))
+                {
+                    string key=entry.Key.Substring(8);
+                    var p=Profile.Decode(entry.Value);
+                    if (key.Length>0 && key!=All && p!=null) s.profiles[key]=p;
+                }
                 if (map.ContainsKey("language")) s.English = map["language"] == "en";
                 s.Keys = get("keys",1) != 0;
                 s.Exclude = get("exclude",1) != 0;
@@ -105,6 +170,9 @@ namespace Softbeam
                     "clearTaskbar="+(ClearTaskbar ? 1:0), "follow="+(Follow ? 1:0), "radius="+Radius,
                     "reminders="+(Reminders ? 1:0), "skipped="+Skipped,
                     "nextCheck="+NextCheck.ToString("o",CultureInfo.InvariantCulture) };
+                lines.Add("edit="+Edit);
+                foreach (var entry in profiles.OrderBy(x=>x.Key))
+                    lines.Add("profile."+entry.Key+"="+entry.Value.Encode());
                 if (IsMax && PreviousLight!=null)
                 {
                     lines.Add("previousLevel="+PreviousLight.Level);
@@ -133,13 +201,23 @@ namespace Softbeam
             if ((Display != All || screens.Length < 2) && !screens.Any(x => x.DeviceName == Display))
                 Display = screens[Mode==Shape.Box && screens.Length>1 ? 1:0].DeviceName;
             if (Mode == Shape.Box && screens.Length < 2) Mode = Shape.Frame;
+            if (Edit!=All && !screens.Any(x=>x.DeviceName==Edit)) Edit=All;
+            Profile primary;
+            if (Mode==Shape.Box && !profiles.ContainsKey(screens[0].DeviceName))
+            {
+                var legacy=Copy();
+                legacy.Mode=Shape.Frame;
+                if (PreviousLight!=null) legacy.PreviousLight=PreviousLight.Copy();
+                profiles.Add(screens[0].DeviceName,legacy);
+            }
+            if (profiles.TryGetValue(screens[0].DeviceName,out primary) && primary.Mode==Shape.Box) primary.Mode=Shape.Frame;
         }
 
         public Shape? OnScreen(string device, bool primary)
         {
             if (Display != All && Display != device) return null;
-            if (Display == All && primary && Mode == Shape.Box) return Shape.Frame;
-            return Mode;
+            var mode=For(device).Mode;
+            return primary && mode==Shape.Box ? Shape.Frame:mode;
         }
     }
 
@@ -199,7 +277,7 @@ namespace Softbeam
             return brush;
         }
 
-        public static void Draw(DrawingContext dc, double w, double h, Settings s, Shape mode)
+        public static void Draw(DrawingContext dc, double w, double h, Profile s, Shape mode)
         {
             if (w <= 0 || h <= 0) return;
             Color c = Tint(s.Kelvin);

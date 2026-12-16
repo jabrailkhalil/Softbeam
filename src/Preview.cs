@@ -1,6 +1,8 @@
 using System;
+using System.Linq;
 using System.Windows;
 using System.Windows.Media;
+using Screen=System.Windows.Forms.Screen;
 
 namespace Softbeam
 {
@@ -8,6 +10,7 @@ namespace Softbeam
     internal sealed class Preview : FrameworkElement
     {
         public Settings State;
+        public Screen[] Monitors;
         public bool Active;
 
         static Color C(string code) { return (Color)ColorConverter.ConvertFromString(code); }
@@ -35,19 +38,22 @@ namespace Softbeam
             dc.Pop();
         }
 
-        void Monitor(DrawingContext dc, double x,double y,double w,Shape mode)
+        void Monitor(DrawingContext dc, double x,double y,double w,Screen display)
         {
+            var profile=State.For(display.DeviceName);
+            var mode=State.OnScreen(display.DeviceName,display.Primary) ?? Shape.Frame;
+            bool selected=State.Display==Settings.All && State.Edit==display.DeviceName;
             double h = w*9.0/16.0;
             dc.PushTransform(new TranslateTransform(x,y));
             dc.DrawEllipse(B("#4A000000"),null,new Point(w/2,h+17),w*0.32,3.8);
             dc.DrawRectangle(new LinearGradientBrush(C("#121117"),C("#656068"),90),null,new Rect(w*0.445,h,w*0.11,15));
             dc.DrawRoundedRectangle(new LinearGradientBrush(C("#888188"),C("#383539"),90), null,new Rect(w*0.34,h+14,w*0.32,3.5),2,2);
-            dc.DrawRoundedRectangle(B("#19181D"),new Pen(B("#88FAF0E7"),0.9),new Rect(-4,-4,w+8,h+8),7,7);
+            dc.DrawRoundedRectangle(B("#19181D"),new Pen(B(selected ? "#FFC374":"#88FAF0E7"),selected ? 2:0.9),new Rect(-4,-4,w+8,h+8),7,7);
             dc.PushClip(new RectangleGeometry(new Rect(0,0,w,h),3.0,3.0));
             Landscape(dc,w,h);
             var sheet=new DrawingGroup();
             RenderOptions.SetEdgeMode(sheet,EdgeMode.Aliased);
-            using (var strokes=sheet.Open()) Light.Draw(strokes,w,h,State,mode);
+            using (var strokes=sheet.Open()) Light.Draw(strokes,w,h,profile,mode);
             dc.DrawDrawing(sheet);
             dc.Pop();
             dc.Pop();
@@ -55,24 +61,26 @@ namespace Softbeam
 
         protected override void OnRender(DrawingContext dc)
         {
-            if (State == null) return;
+            if (State == null || Monitors==null || Monitors.Length==0) return;
             double w = ActualWidth,h = ActualHeight;
             var bounds = new Rect(0,0,w,h);
-            var ambient = Light.Tint(State.Kelvin);
-            Color tint = Light.Blend(C(State.Kelvin < 6400 ? "#FF9852":"#95B8F4"),ambient,0.4);
+            var focus=Monitors.FirstOrDefault(x=>x.DeviceName==State.Target) ?? Monitors[0];
+            var profile=State.For(focus.DeviceName);
+            var ambient = Light.Tint(profile.Kelvin);
+            Color tint = Light.Blend(C(profile.Kelvin < 6400 ? "#FF9852":"#95B8F4"),ambient,0.4);
             dc.PushClip(new RectangleGeometry(bounds,17,17));
             dc.DrawRectangle(new LinearGradientBrush(C("#24242A"),C("#302F3C"),-20),null,bounds);
-            dc.DrawEllipse(Glow(tint,(byte)((Active ? 60 : 32)+State.Level*0.93)),null,new Point(w-101,57),174,130);
+            dc.DrawEllipse(Glow(tint,(byte)((Active ? 60 : 32)+profile.Level*0.93)),null,new Point(w-101,57),174,130);
             dc.DrawEllipse(Glow(C("#9E87DE"),50),null,new Point(w*0.56,h+12),135,110);
             dc.DrawRectangle(new LinearGradientBrush(C("#12000000"),C("#60000000"),90),null,new Rect(0,h-24,w,24));
             dc.DrawLine(new Pen(B("#11FFFFFF"),1),new Point(0,h-24),new Point(w,h-24));
             bool both = State.Display == Settings.All;
-            if (both)
+            if (both && Monitors.Length>1)
             {
-                Monitor(dc,w-135,27,112,State.Mode == Shape.Box ? Shape.Box:State.Mode);
-                Monitor(dc,w-229,42,115, State.Mode==Shape.Box ? Shape.Frame:State.Mode);
+                Monitor(dc,w-135,27,112,focus.Primary ? Monitors[1]:focus);
+                Monitor(dc,w-229,42,115,Monitors[0]);
             }
-            else Monitor(dc,w-196,18,162,State.Mode);
+            else Monitor(dc,w-196,18,162,focus);
             dc.Pop();
             dc.DrawRoundedRectangle(null,new Pen(B("#18FFFFFF"),1),new Rect(0.5,0.5,w-1,h-1),17,17);
         }

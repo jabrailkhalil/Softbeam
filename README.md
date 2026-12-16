@@ -54,7 +54,9 @@ The light works offline. Softbeam never opens your camera or microphone. The opt
 | A spare monitor facing you | **Softbox** | Your working display, with a solid light on the other one |
 | Two displays and a dark room | **Both → Studio** | A frame on the main screen and a full light on the spare |
 
-**Need more light?** Use **Max light** for 100% brightness, pure white, a 24% strip and a short fade. **Restore** brings your previous values back. For an even larger surface, widen the strip up to 36% of the screen's shorter side. The panel's physical brightness and your distance from it set the limit.
+**Two displays, two looks.** Select **Both** to light both monitors. In the **Adjust** row, select **№ 1** for a dim warm frame or **№ 2** for a bright cool strip. The other screen stays on. Each display remembers its shape, four sliders, pointer opening and taskbar or Dock setting. In **Together**, a range indicates different values. Moving one slider sets just that parameter on both displays.
+
+**Need more light?** Use **Max light** for 100% brightness, pure white, a 24% strip and a short fade. **Restore** brings each display's previous values back. For an even larger surface, widen the strip up to 36% of the screen's shorter side. The panel's physical brightness and your distance from it set the limit.
 
 **Sharing a lesson?** Minimize the panel and check your sharing preview. Softbeam asks Windows to exclude the light from compatible captures. On Mac share just the window you need, since a full desktop capture may include the light.
 

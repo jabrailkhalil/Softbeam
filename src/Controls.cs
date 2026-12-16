@@ -124,11 +124,11 @@ namespace Softbeam
             };
         }
 
-        public void Set(int value,bool enabled)
+        public void Set(int value,bool enabled,string range=null)
         {
             IsEnabled=enabled;
             Bar.Value=value;
-            number.Text=enabled ? value+(index==1 ? " K":index==4 ? " px":" %"):"—";
+            number.Text=enabled ? (range ?? value.ToString())+(index==1 ? " K":index==4 ? " px":" %"):"—";
             number.Foreground=UI.B(enabled ? UI.Text:UI.Sub);
             var brush=new LinearGradientBrush { StartPoint=new Point(0,0), EndPoint=new Point(1,0) };
             if (index==1)
